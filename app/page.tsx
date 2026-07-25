@@ -10,6 +10,10 @@ import {
   useState,
 } from "react";
 import { gsap } from "gsap";
+import {
+  Ripple,
+  type RippleHandle,
+} from "@/components/canvasui/Ripple";
 
 const DOT_COUNT = 8;
 const TOUCH_FEEDBACK_COUNT = 3;
@@ -137,7 +141,9 @@ export default function Home() {
   const [taps, setTaps] = useState<number[]>([]);
   const [pulse, setPulse] = useState(0);
   const [theme, setTheme] = useState<Theme>("black");
+  const [bpmRevealed, setBpmRevealed] = useState(false);
   const lastTap = useRef(0);
+  const rippleRef = useRef<RippleHandle>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const recordRef = useRef<HTMLDivElement>(null);
   const spindleRef = useRef<HTMLSpanElement>(null);
@@ -187,7 +193,7 @@ export default function Home() {
           : "locked";
 
   const isLocked = readingState === "locked";
-  const showLiveBpm = isLocked;
+  const showLiveBpm = bpmRevealed || isLocked;
 
   const screenState: ScreenState =
     taps.length === 0
@@ -221,7 +227,6 @@ export default function Home() {
             ? "MEASURING"
             : "STABILIZING"
           : "\u00a0";
-
 
   const playTapFeedback = useCallback((
     input?: TapFeedbackInput,
@@ -421,31 +426,53 @@ export default function Home() {
     tapTimelineRef.current = timeline;
   }, []);
 
-  const registerTap = useCallback((input?: TapFeedbackInput) => {
-    const now = performance.now();
-    const currentInterval =
-      lastTap.current > 0 ? now - lastTap.current : null;
-    const shouldRestart = currentInterval !== null && currentInterval > 2500;
+  const playRipple = useCallback((input?: TapFeedbackInput) => {
+    const stage = stageRef.current;
+    const ripple = rippleRef.current;
+    if (!stage || !ripple) return;
 
-    if (currentInterval === null || shouldRestart) {
-      tempoIntervalRef.current = null;
-    } else {
-      tempoIntervalRef.current =
-        tempoIntervalRef.current === null
-          ? currentInterval
-          : tempoIntervalRef.current * 0.58 + currentInterval * 0.42;
-    }
+    const bounds = stage.getBoundingClientRect();
+    const x = input
+      ? Math.min(bounds.width, Math.max(0, input.clientX - bounds.left))
+      : bounds.width / 2;
+    const y = input
+      ? Math.min(bounds.height, Math.max(0, input.clientY - bounds.top))
+      : bounds.height / 2;
 
-    playTapFeedback(input, tempoIntervalRef.current);
-    if (shouldRestart) {
-      setBpmRevealed(false);
-    }
-    setTaps((current) => {
-      return shouldRestart ? [now] : [...current.slice(-7), now];
-    });
-    lastTap.current = now;
-    setPulse((value) => (shouldRestart ? 1 : value + 1));
-  }, [playTapFeedback]);
+    ripple.splash(x, y, input?.pointerType === "touch" ? 1.05 : 1);
+  }, []);
+
+  const registerTap = useCallback(
+    (input?: TapFeedbackInput) => {
+      const now = performance.now();
+      const currentInterval =
+        lastTap.current > 0 ? now - lastTap.current : null;
+      const shouldRestart = currentInterval !== null && currentInterval > 2500;
+
+      if (currentInterval === null || shouldRestart) {
+        tempoIntervalRef.current = null;
+      } else {
+        tempoIntervalRef.current =
+          tempoIntervalRef.current === null
+            ? currentInterval
+            : tempoIntervalRef.current * 0.58 + currentInterval * 0.42;
+      }
+
+      playRipple(input);
+      playTapFeedback(input, tempoIntervalRef.current);
+      if (shouldRestart) {
+        setBpmRevealed(false);
+      } else if (isLocked) {
+        setBpmRevealed(true);
+      }
+      setTaps((current) => {
+        return shouldRestart ? [now] : [...current.slice(-7), now];
+      });
+      lastTap.current = now;
+      setPulse((value) => (shouldRestart ? 1 : value + 1));
+    },
+    [isLocked, playRipple, playTapFeedback],
+  );
 
   const handleStagePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -791,192 +818,207 @@ export default function Home() {
         className={`phone theme-${theme}`}
         aria-label="Tap BPM"
       >
-        <div
-          ref={stageRef}
-          className={`tap-stage screen-${screenState}`}
-          data-testid="tap-stage"
-          role="group"
-          tabIndex={0}
-          aria-label="Tap tempo input. Tap anywhere on this surface or press the Space bar."
-          data-node-id={
-            screenState === "result"
-              ? RESULT_NODE_IDS[theme].stage
-              : screenState === "start" && theme === "black"
-                ? "76:465"
-              : {
-                  start: "75:490",
-                  first: "75:480",
-                  taps: "75:510",
-                  taps2: "75:559",
-                  live: "75:559",
-                }[screenState]
-          }
-          onPointerDown={handleStagePointerDown}
-          onContextMenu={(event) => event.preventDefault()}
+        <Ripple
+          ref={rippleRef}
+          className="ripple-shell"
+          amplitude={0.35}
+          speed={0.8}
+          wavelength={72}
+          rings={2}
+          decay={1.4}
+          refraction={32}
+          dispersion={0.1}
+          shine={0.3}
+          trigger="none"
+          interval={0}
         >
-          {Array.from({ length: TOUCH_FEEDBACK_COUNT }, (_, index) => (
-            <span
-              ref={(node) => {
-                contactRefs.current[index] = node;
-              }}
-              key={index}
-              className="touch-contact"
-              aria-hidden="true"
-            />
-          ))}
-          <span
-            className="brand-logo"
-            role="img"
-            aria-label="Signal-9-Live"
-          />
-          <div className="reading" aria-live="polite">
-            <span
-              ref={flashRef}
-              className="feedback-flash"
-              aria-hidden="true"
-            />
-            <span className={`state sr-only state-${readingState}`}>
-              {readingState}
-            </span>
-            <div ref={recordRef} className={`record record-${readingState}`}>
-              <span
-                ref={(node) => {
-                  ringRefs.current[0] = node;
-                }}
-                className="impact-ring impact-ring-a"
-                aria-hidden="true"
-              />
-              <span
-                ref={(node) => {
-                  ringRefs.current[1] = node;
-                }}
-                className="impact-ring impact-ring-b"
-                aria-hidden="true"
-              />
-              <span
-                ref={(node) => {
-                  ringRefs.current[2] = node;
-                }}
-                className="impact-ring impact-ring-c"
-                aria-hidden="true"
-              />
-              <span ref={spindleRef} className="spindle" aria-hidden="true" />
-            </div>
-            <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
-              <span className="bpm-value">
-                {screenState === "taps" ? (
-                  <>
-                    <span className="bpm-known">1</span>
-                    <span className="bpm-unknown">XX</span>
-                  </>
-                ) : screenState === "taps2" ? (
-                  <>
-                    <span className="bpm-known">12</span>
-                    <span className="bpm-unknown">X</span>
-                  </>
-                ) : (
-                  <span className="bpm-known">{displayText}</span>
-                )}
-              </span>
-              <span
-                className={`bpm-meta bpm-meta-${screenState}`}
-                aria-hidden={
-                  screenState !== "start" &&
-                  screenState !== "result" &&
-                  screenState !== "live"
-                }
-              >
-                {statusMeta}
-              </span>
-            </div>
-          </div>
-
-          {(screenState === "first" ||
-            screenState === "taps" ||
-            screenState === "taps2" ||
-            screenState === "live") && (
-            <section
-              ref={timingRef}
-              className="timing"
-              aria-label="Tap timing sequence"
-            >
-              <div
-                className="timing-line"
-                data-node-id={
-                  screenState === "taps2" || screenState === "live"
-                    ? "75:568"
-                    : undefined
-                }
-                aria-hidden="true"
-              >
-                {Array.from({ length: DOT_COUNT }, (_, index) => {
-                  const trailDistance = pulse
-                    ? (activeDot - index + DOT_COUNT) % DOT_COUNT
-                    : 0;
-                  const trailClass =
-                    trailDistance > 0 && trailDistance <= trailLength
-                      ? `is-trail trail-${trailDistance}`
-                      : "";
-
-                  return (
-                    <span
-                      ref={(node) => {
-                        timingDotRefs.current[index] = node;
-                      }}
-                      key={index}
-                      className={`timing-dot ${index === activeDot ? "is-tap" : ""} ${
-                        index === nextDot ? "is-next" : ""
-                      } ${trailClass}`}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
           <div
-            className={`result-controls ${isLocked ? "" : "is-single"}`}
+            ref={stageRef}
+            className={`tap-stage screen-${screenState}`}
+            data-testid="tap-stage"
+            role="group"
+            tabIndex={0}
+            aria-label="Tap tempo input. Tap anywhere on this surface or press the Space bar."
             data-node-id={
-              isLocked
-                ? RESULT_NODE_IDS[theme].controls
+              screenState === "result"
+                ? RESULT_NODE_IDS[theme].stage
                 : screenState === "start" && theme === "black"
-                ? "76:479"
-                : theme === "white"
-                  ? "76:116"
-                  : "76:96"
+                  ? "76:465"
+                : {
+                    start: "75:490",
+                    first: "75:480",
+                    taps: "75:510",
+                    taps2: "75:559",
+                    live: "75:559",
+                  }[screenState]
             }
+            onPointerDown={handleStagePointerDown}
+            onContextMenu={(event) => event.preventDefault()}
           >
-            <button
-              className="icon-button"
-              type="button"
+            {Array.from({ length: TOUCH_FEEDBACK_COUNT }, (_, index) => (
+              <span
+                ref={(node) => {
+                  contactRefs.current[index] = node;
+                }}
+                key={index}
+                className="touch-contact"
+                aria-hidden="true"
+              />
+            ))}
+            <span
+              className="brand-logo"
+              role="img"
+              aria-label="Signal-9-Live"
+            />
+            <div className="reading" aria-live="polite">
+              <span
+                ref={flashRef}
+                className="feedback-flash"
+                aria-hidden="true"
+              />
+              <span className={`state sr-only state-${readingState}`}>
+                {readingState}
+              </span>
+              <div ref={recordRef} className={`record record-${readingState}`}>
+                <span
+                  ref={(node) => {
+                    ringRefs.current[0] = node;
+                  }}
+                  className="impact-ring impact-ring-a"
+                  aria-hidden="true"
+                />
+                <span
+                  ref={(node) => {
+                    ringRefs.current[1] = node;
+                  }}
+                  className="impact-ring impact-ring-b"
+                  aria-hidden="true"
+                />
+                <span
+                  ref={(node) => {
+                    ringRefs.current[2] = node;
+                  }}
+                  className="impact-ring impact-ring-c"
+                  aria-hidden="true"
+                />
+                <span ref={spindleRef} className="spindle" aria-hidden="true" />
+              </div>
+              <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
+                <span className="bpm-value">
+                  {screenState === "taps" ? (
+                    <>
+                      <span className="bpm-known">1</span>
+                      <span className="bpm-unknown">XX</span>
+                    </>
+                  ) : screenState === "taps2" ? (
+                    <>
+                      <span className="bpm-known">12</span>
+                      <span className="bpm-unknown">X</span>
+                    </>
+                  ) : (
+                    <span className="bpm-known">{displayText}</span>
+                  )}
+                </span>
+                <span
+                  className={`bpm-meta bpm-meta-${screenState}`}
+                  aria-hidden={
+                    screenState !== "start" &&
+                    screenState !== "result" &&
+                    screenState !== "live"
+                  }
+                >
+                  {statusMeta}
+                </span>
+              </div>
+            </div>
+
+            {(screenState === "first" ||
+              screenState === "taps" ||
+              screenState === "taps2" ||
+              screenState === "live") && (
+              <section
+                ref={timingRef}
+                className="timing"
+                aria-label="Tap timing sequence"
+              >
+                <div
+                  className="timing-line"
+                  data-node-id={
+                    screenState === "taps2" || screenState === "live"
+                      ? "75:568"
+                      : undefined
+                  }
+                  aria-hidden="true"
+                >
+                  {Array.from({ length: DOT_COUNT }, (_, index) => {
+                    const trailDistance = pulse
+                      ? (activeDot - index + DOT_COUNT) % DOT_COUNT
+                      : 0;
+                    const trailClass =
+                      trailDistance > 0 && trailDistance <= trailLength
+                        ? `is-trail trail-${trailDistance}`
+                        : "";
+
+                    return (
+                      <span
+                        ref={(node) => {
+                          timingDotRefs.current[index] = node;
+                        }}
+                        key={index}
+                        className={`timing-dot ${index === activeDot ? "is-tap" : ""} ${
+                          index === nextDot ? "is-next" : ""
+                        } ${trailClass}`}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            <div
+              className={`result-controls ${isLocked ? "" : "is-single"}`}
               data-node-id={
                 isLocked
-                  ? RESULT_NODE_IDS[theme].theme
-                  : theme === "white"
-                    ? "76:117"
-                    : "76:61"
+                  ? RESULT_NODE_IDS[theme].controls
+                  : screenState === "start" && theme === "black"
+                    ? "76:479"
+                    : theme === "white"
+                      ? "76:116"
+                      : "76:96"
               }
-              aria-label={`Switch to ${THEME_LABELS[nextTheme]} theme`}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={cycleTheme}
             >
-              <ThemeIcon />
-            </button>
-            {isLocked && (
               <button
-                ref={resetRef}
                 className="icon-button"
                 type="button"
-                data-node-id={RESULT_NODE_IDS[theme].reset}
-                aria-label="Reset BPM reading"
+                data-node-id={
+                  isLocked
+                    ? RESULT_NODE_IDS[theme].theme
+                    : theme === "white"
+                      ? "76:117"
+                      : "76:61"
+                }
+                aria-label={`Switch to ${THEME_LABELS[nextTheme]} theme`}
                 onPointerDown={(event) => event.stopPropagation()}
-                onClick={reset}
+                onClick={cycleTheme}
               >
-                <RefreshIcon />
+                <ThemeIcon />
               </button>
-            )}
+              {isLocked && (
+                <button
+                  ref={resetRef}
+                  className="icon-button"
+                  type="button"
+                  data-node-id={RESULT_NODE_IDS[theme].reset}
+                  aria-label="Reset BPM reading"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={reset}
+                >
+                  <RefreshIcon />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        </Ripple>
       </section>
     </main>
   );
