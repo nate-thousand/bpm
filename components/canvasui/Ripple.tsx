@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { domToCanvas } from "modern-screenshot";
 
 export type RippleTrigger = "click" | "hover" | "none";
 
@@ -199,6 +200,9 @@ export function createRipple(
   );
 
   let contentDirty = false;
+  let fallbackCanvas: HTMLCanvasElement | null = null;
+  let capturePromise: Promise<boolean> | null = null;
+  let hasContentTexture = htmlInCanvas;
   let wake = () => {};
 
   if (htmlInCanvas) {
@@ -295,7 +299,9 @@ export function createRipple(
   syncCanvasSize();
 
   function uploadContent() {
-    if (!htmlInCanvas || !contentDirty) return;
+    if (!contentDirty) return;
+    const textureSource = htmlInCanvas ? source : fallbackCanvas;
+    if (!textureSource) return;
     contentDirty = false;
     gl!.bindTexture(gl!.TEXTURE_2D, contentTexture);
     gl!.texImage2D(
@@ -304,7 +310,7 @@ export function createRipple(
       gl!.RGBA,
       gl!.RGBA,
       gl!.UNSIGNED_BYTE,
-      source,
+      textureSource,
     );
   }
 
@@ -312,11 +318,57 @@ export function createRipple(
   const ripples: Wave[] = [];
   const rippleData = new Float32Array(MAX_RIPPLES * 4);
 
-  function splash(x: number, y: number, strength = 1) {
-    if (reducedMotion) return;
+  function addRipple(x: number, y: number, strength: number) {
+    if (destroyed || reducedMotion) return;
     if (ripples.length >= MAX_RIPPLES) ripples.shift();
     ripples.push({ x, y, age: 0, amp: strength });
     start();
+  }
+
+  function captureFallbackContent(): Promise<boolean> {
+    if (htmlInCanvas) return Promise.resolve(true);
+    if (capturePromise) return capturePromise;
+
+    capturePromise = (async () => {
+      try {
+        const surface = content.closest<HTMLElement>(".phone") ?? content;
+        const canvas = await domToCanvas(content, {
+          width: Math.max(1, Math.round(content.clientWidth)),
+          height: Math.max(1, Math.round(content.clientHeight)),
+          scale: Math.min(window.devicePixelRatio || 1, 2),
+          backgroundColor: getComputedStyle(surface).backgroundColor,
+          timeout: 5000,
+        });
+        if (destroyed) return false;
+        fallbackCanvas = canvas;
+        hasContentTexture = true;
+        contentDirty = true;
+        return true;
+      } catch (error) {
+        console.warn(
+          "[Ripple] Could not capture the page for refraction; using the light-only fallback.",
+          error,
+        );
+        hasContentTexture = false;
+        return false;
+      } finally {
+        capturePromise = null;
+      }
+    })();
+
+    return capturePromise;
+  }
+
+  function splash(x: number, y: number, strength = 1) {
+    if (reducedMotion) return;
+    if (htmlInCanvas) {
+      addRipple(x, y, strength);
+      return;
+    }
+
+    void captureFallbackContent().then(() => {
+      addRipple(x, y, strength);
+    });
   }
 
   function pruneRipples(delta: number) {
@@ -360,7 +412,7 @@ export function createRipple(
     gl!.uniform1f(uniforms.uRefraction, Math.max(config.refraction, 0) * dpr);
     gl!.uniform1f(uniforms.uDispersion, Math.max(config.dispersion, 0));
     gl!.uniform1f(uniforms.uShine, Math.max(config.shine, 0));
-    gl!.uniform1f(uniforms.uHasContent, htmlInCanvas ? 1 : 0);
+    gl!.uniform1f(uniforms.uHasContent, hasContentTexture ? 1 : 0);
     gl!.uniform1f(uniforms.uMaxX, contentMaxX);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.viewport(0, 0, output.width, output.height);
@@ -509,6 +561,7 @@ export function createRipple(
       gl!.deleteShader(fragmentShader);
       gl!.deleteBuffer(quad);
       if (htmlInCanvas) paintable.onpaint = null;
+      fallbackCanvas = null;
     },
   };
 }
@@ -628,6 +681,7 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
           width: "100%",
           height: "100%",
           pointerEvents: "none",
+          zIndex: 10,
         }}
       />
     </div>

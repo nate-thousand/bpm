@@ -426,20 +426,13 @@ export default function Home() {
     tapTimelineRef.current = timeline;
   }, []);
 
-  const playRipple = useCallback((input?: TapFeedbackInput) => {
+  const playKeyboardRipple = useCallback(() => {
     const stage = stageRef.current;
     const ripple = rippleRef.current;
     if (!stage || !ripple) return;
 
     const bounds = stage.getBoundingClientRect();
-    const x = input
-      ? Math.min(bounds.width, Math.max(0, input.clientX - bounds.left))
-      : bounds.width / 2;
-    const y = input
-      ? Math.min(bounds.height, Math.max(0, input.clientY - bounds.top))
-      : bounds.height / 2;
-
-    ripple.splash(x, y, input?.pointerType === "touch" ? 1.05 : 1);
+    ripple.splash(bounds.width / 2, bounds.height / 2);
   }, []);
 
   const registerTap = useCallback(
@@ -458,7 +451,9 @@ export default function Home() {
             : tempoIntervalRef.current * 0.58 + currentInterval * 0.42;
       }
 
-      playRipple(input);
+      if (!input) {
+        playKeyboardRipple();
+      }
       playTapFeedback(input, tempoIntervalRef.current);
       if (shouldRestart) {
         setBpmRevealed(false);
@@ -471,7 +466,7 @@ export default function Home() {
       lastTap.current = now;
       setPulse((value) => (shouldRestart ? 1 : value + 1));
     },
-    [isLocked, playRipple, playTapFeedback],
+    [isLocked, playKeyboardRipple, playTapFeedback],
   );
 
   const handleStagePointerDown = useCallback(
@@ -821,16 +816,16 @@ export default function Home() {
         <Ripple
           ref={rippleRef}
           className="ripple-shell"
-          amplitude={0.35}
-          speed={0.8}
-          wavelength={72}
+          amplitude={0.5}
+          speed={0.65}
+          wavelength={80}
           rings={2}
-          decay={1.4}
-          refraction={32}
-          dispersion={0.1}
-          shine={0.3}
-          trigger="none"
+          decay={1}
+          refraction={100}
+          dispersion={0.5}
+          shine={0.5}
           interval={0}
+          trigger="click"
         >
           <div
             ref={stageRef}
