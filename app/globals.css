@@ -413,6 +413,59 @@ body {
   background: var(--record-center);
 }
 
+.live-eq {
+  --eq-height: clamp(28px, calc(var(--record-size) * 0.16), 48px);
+  --eq-bar: clamp(3px, calc(var(--record-size) * 0.012), 4px);
+  position: absolute;
+  top: calc(var(--golden-focus) + var(--bpm-height) + var(--timing-gap));
+  left: 50%;
+  width: var(--record-size);
+  height: var(--eq-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.live-eq-bar {
+  flex: none;
+  width: var(--eq-bar);
+  height: 100%;
+  border-radius: var(--eq-bar);
+  background: var(--foreground);
+  opacity: 0.72;
+  transform: scaleY(0.08);
+  transform-origin: center;
+  will-change: transform;
+}
+
+.live-eq.is-locked .live-eq-bar {
+  background: var(--signal);
+  opacity: 1;
+}
+
+.icon-button.mic-button.is-on {
+  color: var(--signal);
+}
+
+.icon-button.mic-button.is-on::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal);
+  animation: mic-live 1.6s ease-in-out infinite;
+}
+
+@keyframes mic-live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 .result-controls {
   position: absolute;
   bottom: max(

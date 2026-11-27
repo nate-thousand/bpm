@@ -14,6 +14,7 @@ import {
   Ripple,
   type RippleHandle,
 } from "@/components/canvasui/Ripple";
+import { EQ_BAR_COUNT, useLiveTempo } from "./use-live-tempo";
 
 const DOT_COUNT = 8;
 const TOUCH_FEEDBACK_COUNT = 3;
@@ -113,6 +114,15 @@ function RefreshIcon() {
   );
 }
 
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 8 1Zm-1.5 2.5a1.5 1.5 0 0 1 3 0v4a1.5 1.5 0 0 1-3 0v-4Z" />
+      <path d="M3.5 6.5A.5.5 0 0 1 4 7v.5a4 4 0 0 0 8 0V7a.5.5 0 0 1 1 0v.5a5 5 0 0 1-4.5 4.975V14.5h2a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1h2v-2.025A5 5 0 0 1 3 7.5V7a.5.5 0 0 1 .5-.5Z" />
+    </svg>
+  );
+}
+
 function mean(values: number[]) {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
@@ -192,15 +202,15 @@ export default function Home() {
           ? "stabilizing"
           : "locked";
 
-  const isLocked = readingState === "locked";
-  const showLiveBpm = bpmRevealed || isLocked;
+  const isTapLocked = readingState === "locked";
+  const showLiveBpm = bpmRevealed || isTapLocked;
 
-  const screenState: ScreenState =
+  const tapScreenState: ScreenState =
     taps.length === 0
       ? "start"
       : taps.length === 1
         ? "first"
-        : isLocked
+        : isTapLocked
           ? "result"
           : showLiveBpm
             ? "live"
@@ -208,21 +218,21 @@ export default function Home() {
               ? "taps2"
               : "taps";
 
-  const displayText =
-    screenState === "start" || screenState === "first"
+  const tapDisplayText =
+    tapScreenState === "start" || tapScreenState === "first"
       ? "BPM"
-      : screenState === "taps"
+      : tapScreenState === "taps"
         ? "1XX"
-        : screenState === "taps2"
+        : tapScreenState === "taps2"
           ? "12X"
           : String(bpm ?? "—");
 
-  const statusMeta =
-    screenState === "start"
+  const tapStatusMeta =
+    tapScreenState === "start"
       ? "TAP"
-      : isLocked
+      : isTapLocked
         ? "BPM LOCKED"
-        : screenState === "live"
+        : tapScreenState === "live"
           ? readingState === "measuring"
             ? "MEASURING"
             : "STABILIZING"
@@ -426,6 +436,58 @@ export default function Home() {
     tapTimelineRef.current = timeline;
   }, []);
 
+  const handleLiveBeat = useCallback(
+    (periodMs: number) => {
+      tempoIntervalRef.current = periodMs;
+      playTapFeedback(undefined, periodMs);
+      setPulse((value) => value + 1);
+    },
+    [playTapFeedback],
+  );
+
+  const live = useLiveTempo({ onBeat: handleLiveBeat });
+  const listening = live.listening;
+  const liveReading = live.reading;
+  const isLiveLocked = listening && Boolean(liveReading?.locked);
+  const isLocked = listening ? isLiveLocked : isTapLocked;
+
+  const screenState: ScreenState = listening
+    ? isLiveLocked
+      ? "result"
+      : liveReading?.bpm != null
+        ? "live"
+        : "first"
+    : tapScreenState;
+
+  const displayText = listening
+    ? liveReading?.bpm != null
+      ? String(liveReading.bpm)
+      : "BPM"
+    : tapDisplayText;
+
+  const micNotice =
+    live.status === "blocked"
+      ? "MIC BLOCKED"
+      : live.status === "unsupported"
+        ? "MIC NEEDS HTTPS"
+        : live.status === "error"
+          ? "MIC UNAVAILABLE"
+          : null;
+
+  const statusMeta = listening
+    ? live.status === "starting"
+      ? "OPENING MIC"
+      : live.needsGesture
+        ? "TAP TO LISTEN"
+        : liveReading && !liveReading.hasSignal
+          ? "NO SIGNAL"
+          : isLiveLocked
+            ? "BPM LOCKED"
+            : "LISTENING"
+    : tapScreenState === "start" && micNotice
+      ? micNotice
+      : tapStatusMeta;
+
   const playKeyboardRipple = useCallback(() => {
     const stage = stageRef.current;
     const ripple = rippleRef.current;
@@ -457,7 +519,7 @@ export default function Home() {
       playTapFeedback(input, tempoIntervalRef.current);
       if (shouldRestart) {
         setBpmRevealed(false);
-      } else if (isLocked) {
+      } else if (isTapLocked) {
         setBpmRevealed(true);
       }
       setTaps((current) => {
@@ -466,7 +528,7 @@ export default function Home() {
       lastTap.current = now;
       setPulse((value) => (shouldRestart ? 1 : value + 1));
     },
-    [isLocked, playKeyboardRipple, playTapFeedback],
+    [isTapLocked, playKeyboardRipple, playTapFeedback],
   );
 
   const handleStagePointerDown = useCallback(
@@ -477,6 +539,19 @@ export default function Home() {
       if (!event.isPrimary || !isPrimaryMouseButton) return;
 
       event.preventDefault();
+      if (listening) {
+        // The song keeps time now. A tap only wakes audio and answers the touch.
+        live.resume();
+        playTapFeedback(
+          {
+            clientX: event.clientX,
+            clientY: event.clientY,
+            pointerType: event.pointerType,
+          },
+          tempoIntervalRef.current,
+        );
+        return;
+      }
       if (
         event.pointerType === "touch" &&
         typeof navigator.vibrate === "function"
@@ -489,10 +564,10 @@ export default function Home() {
         pointerType: event.pointerType,
       });
     },
-    [registerTap],
+    [listening, live, playTapFeedback, registerTap],
   );
 
-  const reset = useCallback(() => {
+  const resetTaps = useCallback(() => {
     tapTimelineRef.current?.kill();
     tapTimelineRef.current = null;
     const tapTargets = [
@@ -515,6 +590,18 @@ export default function Home() {
     tempoIntervalRef.current = null;
   }, []);
 
+  const { resetReading: resetLiveReading } = live;
+  const reset = useCallback(() => {
+    resetTaps();
+    if (listening) resetLiveReading();
+  }, [listening, resetLiveReading, resetTaps]);
+
+  const { toggle: toggleListening } = live;
+  const handleMicToggle = useCallback(() => {
+    resetTaps();
+    toggleListening();
+  }, [resetTaps, toggleListening]);
+
   const cycleTheme = useCallback(() => {
     setTheme((current) => getNextTheme(current));
   }, []);
@@ -529,13 +616,13 @@ export default function Home() {
       if (event.code === "Space") {
         if (isInteractive) return;
         event.preventDefault();
-        registerTap();
+        if (!listening) registerTap();
       }
       if (event.code === "Escape") reset();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [registerTap, reset]);
+  }, [listening, registerTap, reset]);
 
   useEffect(() => {
     let cancelled = false;
@@ -917,6 +1004,7 @@ export default function Home() {
                 <span
                   className={`bpm-meta bpm-meta-${screenState}`}
                   aria-hidden={
+                    !listening &&
                     screenState !== "start" &&
                     screenState !== "result" &&
                     screenState !== "live"
@@ -927,7 +1015,23 @@ export default function Home() {
               </div>
             </div>
 
-            {(screenState === "first" ||
+            {listening && (
+              <section
+                className={`live-eq ${isLiveLocked ? "is-locked" : ""}`}
+                aria-hidden="true"
+              >
+                {Array.from({ length: EQ_BAR_COUNT }, (_, index) => (
+                  <span
+                    ref={live.eqBarRef(index)}
+                    key={index}
+                    className="live-eq-bar"
+                  />
+                ))}
+              </section>
+            )}
+
+            {!listening &&
+              (screenState === "first" ||
               screenState === "taps" ||
               screenState === "taps2" ||
               screenState === "live") && (
@@ -971,7 +1075,9 @@ export default function Home() {
             )}
 
             <div
-              className={`result-controls ${isLocked ? "" : "is-single"}`}
+              className={`result-controls ${isLocked ? "" : "is-single"} ${
+                listening ? "is-listening" : ""
+              }`}
               data-node-id={
                 isLocked
                   ? RESULT_NODE_IDS[theme].controls
@@ -997,6 +1103,20 @@ export default function Home() {
                 onClick={cycleTheme}
               >
                 <ThemeIcon />
+              </button>
+              <button
+                className={`icon-button mic-button ${listening ? "is-on" : ""}`}
+                type="button"
+                aria-pressed={listening}
+                aria-label={
+                  listening
+                    ? "Stop listening through the microphone"
+                    : "Listen through the microphone for live BPM"
+                }
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={handleMicToggle}
+              >
+                <MicIcon />
               </button>
               {isLocked && (
                 <button
