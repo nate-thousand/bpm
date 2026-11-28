@@ -52,8 +52,7 @@ function track(samples) {
   const push = createOnsetDetector(
     SAMPLE_RATE,
     ONSET_HOP,
-    detector.bandWeights,
-    detector.lowCut,
+    detector.crossovers,
   );
   const tracker = new LiveTempoTracker(fps);
   const every = Math.round(fps * ANALYSIS_SECONDS);
@@ -112,6 +111,8 @@ function score(timeline, { truth, accept = [truth], from = 0 }) {
     finalExact: last.exact != null ? Number(last.exact.toFixed(2)) : null,
     locked: Boolean(last.locked),
     exact: exactOk(last),
+    // The first accepted value is the one a DJ wants on screen (174, not 87).
+    preferred: near(last.bpm, accept[0], 1),
     octave: octaveOk(last),
     octaveError: octaveOk(last) && !exactOk(last),
     meterError: !octaveOk(last) && meterOk(last),
@@ -174,6 +175,7 @@ function summarize(runs) {
   return {
     runs: runs.length,
     exact: pct(runs.filter((r) => r.exact).length, runs.length),
+    preferred: pct(runs.filter((r) => r.preferred).length, runs.length),
     octave: pct(runs.filter((r) => r.octave).length, runs.length),
     octaveErrors: pct(runs.filter((r) => r.octaveError).length, runs.length),
     meterErrors: pct(runs.filter((r) => r.meterError).length, runs.length),
@@ -193,6 +195,7 @@ const SUMMARY_COLUMNS = [
   ["Set", (r) => r.label],
   ["Runs", (r) => r.runs],
   ["Exact (±1 BPM)", (r) => r.exact],
+  ["Exact, DJ octave", (r) => r.preferred],
   ["Right up to octave", (r) => r.octave],
   ["Octave errors (½×, 2×)", (r) => r.octaveErrors],
   ["Meter errors (⅔×, 3⁄2×, ¾×)", (r) => r.meterErrors],

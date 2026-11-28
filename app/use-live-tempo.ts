@@ -5,7 +5,9 @@ import {
   buildOnsetWorkletSource,
   dueBeat,
   LiveTempoTracker,
+  nextOctaveShift,
   nudgeBeatAnchor,
+  shiftReading,
   ONSET_HOP,
   type TempoReading,
 } from "./tempo-engine";
@@ -86,6 +88,9 @@ export function useLiveTempo({
   const readingRef = useRef<TempoReading | null>(null);
   const beatAnchorRef = useRef<number | null>(null);
   const lastFiredRef = useRef(0);
+  // ½×/2× choice: the detected tempo is shown and pulsed at 2^shift.
+  const [octaveShift, setOctaveShift] = useState(0);
+  const octaveShiftRef = useRef(0);
 
   useEffect(() => {
     onBeatRef.current = onBeat;
@@ -120,6 +125,8 @@ export function useLiveTempo({
     writePreference(false);
     readingRef.current = null;
     beatAnchorRef.current = null;
+    octaveShiftRef.current = 0;
+    setOctaveShift(0);
     setReading(null);
     setNeedsGesture(false);
     setStatus("off");
@@ -253,7 +260,7 @@ export function useLiveTempo({
         previous.locked !== next.locked ||
         previous.hasSignal !== next.hasSignal
       ) {
-        setReading(next);
+        setReading(shiftReading(next, octaveShiftRef.current));
       }
     }, ANALYSIS_MS);
 
@@ -281,7 +288,11 @@ export function useLiveTempo({
       }
 
       const current = readingRef.current;
-      const periodMs = tracker.periodMs;
+      const detectedPeriod = tracker.periodMs;
+      // Double time pulses twice per detected beat; half time every other.
+      const periodMs = detectedPeriod
+        ? detectedPeriod / 2 ** octaveShiftRef.current
+        : null;
       const anchor = beatAnchorRef.current;
       if (
         current?.hasSignal &&
@@ -320,6 +331,16 @@ export function useLiveTempo({
     readingRef.current = null;
     beatAnchorRef.current = null;
     setReading(null);
+  }, []);
+
+  const cycleOctave = useCallback(() => {
+    const exact = readingRef.current?.exactBpm;
+    if (exact == null) return;
+    const shift = nextOctaveShift(exact, octaveShiftRef.current);
+    octaveShiftRef.current = shift;
+    setOctaveShift(shift);
+    lastFiredRef.current = 0;
+    if (readingRef.current) setReading(shiftReading(readingRef.current, shift));
   }, []);
 
   const toggle = useCallback(() => {
@@ -377,5 +398,7 @@ export function useLiveTempo({
     stop,
     resume,
     resetReading,
+    octaveShift,
+    cycleOctave,
   };
 }

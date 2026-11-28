@@ -36,9 +36,46 @@ export const TEMPO_TUNING = {
   /** Stage 2 (half, normal or double time): contrast plus tempo preference. */
   octavePenalty: 0.75,
   octavePriorPower: 1,
+  /** Backbeat test: how strongly to prefer the tempo whose beats, not
+   * off-beats, carry the snare band. */
+  backbeatPower: 4,
+  backbeatBand: 1,
+  /** Metrical relatives of each candidate peak that also get scored. */
+  relatives: [1, 2 / 3, 3 / 2, 1 / 2, 2, 3 / 4, 4 / 3] as number[],
 };
 
-const RELATIVES = [1, 2 / 3, 3 / 2, 1 / 2, 2, 3 / 4, 4 / 3];
+/** Best grid phase for a period, on the combined envelope. */
+function bestPhase(o: Float32Array, period: number) {
+  let best = -Infinity;
+  let bestAt = 0;
+  for (let phase = 0; phase < Math.ceil(period); phase += 1) {
+    let sum = 0;
+    for (let t = phase; t < o.length; t += period) {
+      const i = Math.round(t);
+      sum += Math.max(o[i - 1] ?? 0, o[i], o[i + 1] ?? 0);
+    }
+    if (sum > best) {
+      best = sum;
+      bestAt = phase;
+    }
+  }
+  return bestAt;
+}
+
+/** Share of a band's grid energy that lands on the beats rather than halfway. */
+function onBeatShare(env: Float32Array, period: number, phase: number) {
+  let on = 0;
+  let off = 0;
+  for (let t = phase; t < env.length; t += period) {
+    const i = Math.round(t);
+    const j = Math.round(t + period / 2);
+    on += Math.max(env[i - 1] ?? 0, env[i], env[i + 1] ?? 0);
+    if (j < env.length) off += Math.max(env[j - 1] ?? 0, env[j], env[j + 1] ?? 0);
+  }
+  return on + off > 1e-9 ? on / (on + off) : 0.5;
+}
+
+
 
 /**
  * How well a beat grid with this period fits the onsets: the mean onset
@@ -69,66 +106,53 @@ function gridFit(o: Float32Array, period: number, offbeatPenalty: number) {
 }
 
 /**
- * Splits audio into low, mid and high bands with one-pole filters and returns
- * a push function. Every `hop` samples it returns
- * [onsetFlux, rms, lowFlux, midFlux, highFlux]; otherwise
- * null. Self-contained on purpose: it is stringified into the worklet.
+ * Splits audio into bands at the given crossover frequencies (two-pole
+ * low-passes, differenced) and returns a push function. Every `hop` samples
+ * it returns [onsetFlux, rms, ...bandFlux]; otherwise null. Self-contained on
+ * purpose: it is stringified into the worklet.
  */
 export function createOnsetDetector(
   sampleRate: number,
   hop: number,
-  bandWeights: number[] = [1, 1, 1],
-  lowCut = 0,
+  crossovers: number[] = [160, 2500],
 ) {
   const coef = (fc: number) => 1 - Math.exp((-2 * Math.PI * fc) / sampleRate);
-  const aLow = coef(160);
-  const aMid = coef(2500);
-  const aCut = lowCut > 0 ? coef(lowCut) : 0;
-  let cut = 0;
-  let low1 = 0;
-  let low2 = 0;
-  let mid = 0;
-  let eLow = 0;
-  let eMid = 0;
-  let eHigh = 0;
+  const a = crossovers.map(coef);
+  const bandCount = crossovers.length + 1;
+  const stage1 = new Float64Array(crossovers.length);
+  const stage2 = new Float64Array(crossovers.length);
+  const energy = new Float64Array(bandCount);
+  const previous = new Float64Array(bandCount);
   let count = 0;
-  let pLow = 0;
-  let pMid = 0;
-  let pHigh = 0;
 
-  return function push(input: number): number[] | null {
-    // Optional high-pass so sustained sub bass does not read as hits.
-    cut += aCut * (input - cut);
-    const x = input - cut;
-    low1 += aLow * (x - low1);
-    low2 += aLow * (low1 - low2);
-    mid += aMid * (x - mid);
-    const l = low2;
-    const m = mid - low2;
-    const h = x - mid;
-    eLow += l * l;
-    eMid += m * m;
-    eHigh += h * h;
+  return function push(x: number): number[] | null {
+    let below = 0;
+    for (let k = 0; k < a.length; k += 1) {
+      stage1[k] += a[k] * (x - stage1[k]);
+      stage2[k] += a[k] * (stage1[k] - stage2[k]);
+      const band = stage2[k] - below;
+      energy[k] += band * band;
+      below = stage2[k];
+    }
+    const top = x - below;
+    energy[bandCount - 1] += top * top;
     count += 1;
     if (count < hop) return null;
 
-    const lLow = Math.log1p((eLow / hop) * 1e4);
-    const lMid = Math.log1p((eMid / hop) * 1e4);
-    const lHigh = Math.log1p((eHigh / hop) * 1e4);
-    const dLow = Math.max(0, lLow - pLow);
-    const dMid = Math.max(0, lMid - pMid);
-    const dHigh = Math.max(0, lHigh - pHigh);
-    const flux =
-      dLow * bandWeights[0] + dMid * bandWeights[1] + dHigh * bandWeights[2];
-    const rms = Math.sqrt((eLow + eMid + eHigh) / hop);
-    pLow = lLow;
-    pMid = lMid;
-    pHigh = lHigh;
-    eLow = 0;
-    eMid = 0;
-    eHigh = 0;
+    const out = [0, 0];
+    let total = 0;
+    for (let b = 0; b < bandCount; b += 1) {
+      const level = Math.log1p((energy[b] / hop) * 1e4);
+      const rise = Math.max(0, level - previous[b]);
+      previous[b] = level;
+      out[0] += rise;
+      total += energy[b];
+      energy[b] = 0;
+      out.push(rise);
+    }
+    out[1] = Math.sqrt(total / hop);
     count = 0;
-    return [flux, rms, dLow, dMid, dHigh];
+    return out;
   };
 }
 
@@ -168,7 +192,7 @@ function parabolicPeak(a: number, b: number, c: number) {
 export class LiveTempoTracker {
   readonly fps: number;
   private readonly buffer: Float32Array;
-  private readonly bandBuffers: Float32Array[];
+  private bandBuffers: Float32Array[] = [];
   private hasBands = false;
   private written = 0;
   private quietFrames = 0;
@@ -184,17 +208,21 @@ export class LiveTempoTracker {
   constructor(fps: number) {
     this.fps = fps;
     this.buffer = new Float32Array(Math.ceil(fps * WINDOW_SECONDS));
-    this.bandBuffers = [0, 1, 2].map(
-      () => new Float32Array(this.buffer.length),
-    );
   }
 
   push(flux: number, rms: number, bands?: number[]) {
     const index = this.written % this.buffer.length;
     this.buffer[index] = flux;
-    if (bands && bands.length >= 3) {
+    if (bands && bands.length >= 2) {
+      if (this.bandBuffers.length !== bands.length) {
+        this.bandBuffers = bands.map(
+          () => new Float32Array(this.buffer.length),
+        );
+      }
       this.hasBands = true;
-      for (let b = 0; b < 3; b += 1) this.bandBuffers[b][index] = bands[b];
+      for (let b = 0; b < bands.length; b += 1) {
+        this.bandBuffers[b][index] = bands[b];
+      }
     }
     this.written += 1;
     this.recentRms = this.recentRms * 0.98 + rms * 0.02;
@@ -249,14 +277,21 @@ export class LiveTempoTracker {
     // Each band's envelope, scaled by its own mean so a sparse band (hats)
     // and a dense one (bass) weigh the same.
     const bandEnvelopes: Float32Array[] = [];
+    const bandByIndex: Array<Float32Array | null> = this.bandBuffers.map(
+      () => null,
+    );
     if (this.hasBands) {
-      for (const band of this.bandBuffers) {
+      this.bandBuffers.forEach((band, index) => {
         const env = this.envelope(band.length, band);
         let sum = 0;
         for (const v of env) sum += v;
         const mean = sum / Math.max(1, env.length);
-        if (mean > 1e-9) bandEnvelopes.push(env.map((v) => v / mean));
-      }
+        if (mean > 1e-9) {
+          const normalized = env.map((v) => v / mean);
+          bandEnvelopes.push(normalized);
+          bandByIndex[index] = normalized;
+        }
+      });
     }
     if (!bandEnvelopes.length) bandEnvelopes.push(o);
     const acfSources =
@@ -328,7 +363,7 @@ export class LiveTempoTracker {
         }
       }
       for (const [lag] of peaks.slice(0, TEMPO_TUNING.candidates)) {
-        for (const ratio of RELATIVES) {
+        for (const ratio of TEMPO_TUNING.relatives) {
           const related = lag * ratio;
           if (related >= minLag && related <= maxLag) {
             candidates.add(Math.round(related * 4) / 4);
@@ -372,9 +407,14 @@ export class LiveTempoTracker {
       for (const ratio of [0.5, 1, 2]) {
         const period = family * ratio;
         if (period < minLag || period > maxLag) continue;
-        const fit =
+        let fit =
           gridFit(o, period, TEMPO_TUNING.octavePenalty) *
           prior(period) ** TEMPO_TUNING.octavePriorPower;
+        const snareBand = bandByIndex[TEMPO_TUNING.backbeatBand] ?? null;
+        if (snareBand && TEMPO_TUNING.backbeatPower > 0) {
+          const share = onBeatShare(snareBand, period, bestPhase(o, period));
+          fit *= share ** TEMPO_TUNING.backbeatPower;
+        }
         if (fit > bestOctave) {
           bestOctave = fit;
           chosen = period;
@@ -547,6 +587,28 @@ export function dueBeat(
 ) {
   const beatTime = anchor + Math.floor((now - anchor) / periodMs) * periodMs;
   return beatTime - lastFired > periodMs * 0.5 ? beatTime : null;
+}
+
+/**
+ * The ½×/2× control. Given the detected tempo and the current octave shift
+ * (-1 half, 0 as detected, 1 double), returns the shift a tap moves to:
+ * the other musically sensible reading within 60 to 210 BPM.
+ */
+export function nextOctaveShift(detectedBpm: number, shift: number) {
+  const options = [0, 1, -1].filter((candidate) => {
+    const shown = detectedBpm * 2 ** candidate;
+    return shown >= 60 && shown <= 210;
+  });
+  if (options.length < 2) return 0;
+  const index = options.indexOf(shift);
+  return options[(index + 1) % options.length];
+}
+
+/** Applies an octave shift to a reading for display. */
+export function shiftReading(reading: TempoReading, shift: number): TempoReading {
+  if (shift === 0 || reading.exactBpm === null) return reading;
+  const exact = reading.exactBpm * 2 ** shift;
+  return { ...reading, exactBpm: exact, bpm: Math.round(exact) };
 }
 
 /** Worklet source, built from the same detector the tests exercise. */

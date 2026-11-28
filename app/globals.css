@@ -445,6 +445,17 @@ body {
   opacity: 1;
 }
 
+.icon-button.octave-button {
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.icon-button.octave-button.is-on {
+  color: var(--signal);
+}
+
 .icon-button.mic-button.is-on {
   color: var(--signal);
 }

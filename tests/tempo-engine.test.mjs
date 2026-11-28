@@ -140,3 +140,16 @@ test("fires each beat once at 60 fps and keeps the grid through nudges", () => {
     assert.ok(Math.abs(gap - period) < 30, `gap ${gap.toFixed(1)}ms`);
   }
 });
+
+test("½×/2× control offers the other sensible octave", async () => {
+  const { nextOctaveShift, shiftReading } = await import("../app/tempo-engine.ts");
+  // 87 can double to 174 and back; 174 cannot double again.
+  assert.equal(nextOctaveShift(87, 0), 1);
+  assert.equal(nextOctaveShift(87, 1), 0);
+  assert.equal(nextOctaveShift(174, 0), -1);
+  assert.equal(nextOctaveShift(174, -1), 0);
+  // 120 has both: 240 is out of range, 60 is in.
+  assert.equal(nextOctaveShift(120, 0), -1);
+  const shown = shiftReading({ bpm: 87, exactBpm: 87.2, locked: true, confidence: 1, hasSignal: true, lastBeatAgoMs: 0 }, 1);
+  assert.equal(shown.bpm, 174);
+});
