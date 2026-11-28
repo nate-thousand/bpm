@@ -41,3 +41,6 @@ next-env.d.ts
 /outputs/
 /work/
 .claude/settings.local.json
+
+# benchmark: local manifest and results name files on this machine
+/bench/local/
