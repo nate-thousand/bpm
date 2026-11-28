@@ -16,6 +16,7 @@ import {
   createOnsetDetector,
   LiveTempoTracker,
   ONSET_HOP,
+  TEMPO_TUNING,
 } from "../app/tempo-engine.ts";
 import { phoneInRoom } from "./room.mjs";
 import { SAMPLE_RATE, SYNTH_CASES } from "./synth.mjs";
@@ -35,12 +36,25 @@ const flag = (name, fallback) => {
 const suite = flag("suite", "all");
 const limit = Number(flag("limit", "0")) || Infinity;
 const writeReport = !args.includes("--no-report");
+// Try a scoring variant without editing the engine:
+//   BENCH_TUNING='{"weights":[1,1,0,1]}' node bench/run.mjs --no-report
+if (process.env.BENCH_TUNING) {
+  Object.assign(TEMPO_TUNING, JSON.parse(process.env.BENCH_TUNING));
+}
 
 // ---------- engine run ----------
 
 function track(samples) {
   const fps = SAMPLE_RATE / ONSET_HOP;
-  const push = createOnsetDetector(SAMPLE_RATE, ONSET_HOP);
+  const detector = process.env.BENCH_DETECTOR
+    ? JSON.parse(process.env.BENCH_DETECTOR)
+    : {};
+  const push = createOnsetDetector(
+    SAMPLE_RATE,
+    ONSET_HOP,
+    detector.bandWeights,
+    detector.lowCut,
+  );
   const tracker = new LiveTempoTracker(fps);
   const every = Math.round(fps * ANALYSIS_SECONDS);
   const timeline = [];
@@ -48,7 +62,7 @@ function track(samples) {
   for (let i = 0; i < samples.length; i += 1) {
     const result = push(samples[i]);
     if (!result) continue;
-    tracker.push(result[0], result[1]);
+    tracker.push(result[0], result[1], process.env.BENCH_NO_BANDS ? undefined : result.slice(2));
     frames += 1;
     if (frames % every === 0) {
       const reading = tracker.analyze();

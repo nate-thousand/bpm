@@ -212,8 +212,8 @@ export function useLiveTempo({
     sink.connect(context.destination);
 
     const tracker = new LiveTempoTracker(context.sampleRate / ONSET_HOP);
-    worklet.port.onmessage = (event: MessageEvent<[number, number]>) => {
-      tracker.push(event.data[0], event.data[1]);
+    worklet.port.onmessage = (event: MessageEvent<number[]>) => {
+      tracker.push(event.data[0], event.data[1], event.data.slice(2));
     };
 
     const session: Session = {

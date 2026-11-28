@@ -50,7 +50,7 @@ function runTracker(samples) {
   for (const sample of samples) {
     const result = push(sample);
     if (!result) continue;
-    tracker.push(result[0], result[1]);
+    tracker.push(result[0], result[1], result.slice(2));
     frames += 1;
     if (frames % analyzeEvery === 0) reading = tracker.analyze();
   }
@@ -69,6 +69,17 @@ for (const bpm of [96, 110, 124, 128, 140, 150]) {
     assert.equal(reading.bpm, bpm);
   });
 }
+
+test("does not read a two-step break at 2/3 tempo", async () => {
+  const { SYNTH_CASES } = await import("../bench/synth.mjs");
+  for (const id of ["dnb-174", "breakbeat-136", "jazz-swing-160"]) {
+    const item = SYNTH_CASES.find((entry) => entry.id === id);
+    const { reading } = runTracker(item.audio());
+    const ratio = reading.exactBpm / item.truth;
+    const sameFamily = [0.5, 1, 2].some((m) => Math.abs(ratio - m) / m < 0.04);
+    assert.ok(sameFamily, `${id}: read ${reading.exactBpm?.toFixed(1)} for ${item.truth}`);
+  }
+});
 
 test("stays steady under heavy room noise", () => {
   const { reading } = runTracker(

@@ -26,14 +26,14 @@ The current real set is 34 tracks, 30 of them drum and bass, so it says a lot ab
 
 <!-- results -->
 
-Tempo benchmark · 2026-11-28 · 31s
+Tempo benchmark · 2026-11-28 · 62s
 
 | Set | Runs | Exact (±1 BPM) | Right up to octave | Octave errors (½×, 2×) | Meter errors (⅔×, 3⁄2×, ¾×) | Locked on a wrong value | No reading | Median time to right answer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Synthetic · clean | 11 | 45% | 55% | 9% | 36% | 45% | 0% | 3.5s |
-| Synthetic · phone in room | 11 | 55% | 64% | 9% | 27% | 45% | 0% | 4.7s |
-| Real tracks · clean | 102 | 37% | 39% | 2% | 48% | 38% | 0% | 13.0s |
-| Real tracks · phone in room | 102 | 27% | 31% | 4% | 58% | 51% | 0% | 13.7s |
+| Synthetic · clean | 11 | 64% | 91% | 27% | 9% | 36% | 0% | 3.5s |
+| Synthetic · phone in room | 11 | 73% | 100% | 27% | 0% | 27% | 0% | 3.5s |
+| Real tracks · clean | 102 | 76% | 76% | 0% | 0% | 6% | 0% | 6.0s |
+| Real tracks · phone in room | 102 | 78% | 79% | 1% | 0% | 11% | 0% | 5.5s |
 
 Synthetic cases (final display after 20s):
 
@@ -42,21 +42,21 @@ Synthetic cases (final display after 20s):
 | House (house-124) | 124 | 124 ✓ | 124 ✓ | Four on the floor. The easy case every counter should nail. |
 | Techno (techno-132) | 132 | 132 ✓ | 132 ✓ | Relentless kick with a rolling sixteenth bass. |
 | Hip-hop (boom-bap-90) | 90 | 90 ✓ | 90 ✓ | Swung hats, kick off the grid, snare on 2 and 4. |
-| Trap (trap-140) | 140 | 93 (meter) | 113 ✗ | Half-time feel: snare on 3 only. Most counters say 70. |
-| Drum & bass (dnb-174) | 174 | 116 (meter) | 116 (meter) | Two-step break at 174. The half-time 87 trap. |
-| Breakbeat (breakbeat-136) | 136 | 78 ✗ | 136 ✓ | Syncopated break: kicks and snares rarely land on the beat together. |
-| Reggae (reggae-one-drop-75) | 75 | 150 (octave) | 156 (octave) | One drop: kick and rim only on 3, skank on the off-beats. |
-| Live rock (rock-drift-118) | 118 | 118 ✓ | 119 ✓ | Human drummer: tempo breathes ±1.5% and every hit is up to 12ms off. |
-| Downtempo (downtempo-no-kick-96) | 96 | 148 (meter) | 148 (meter) | No kick at all. Shaker, rim and a bass line carry the pulse. |
-| Jazz (jazz-swing-160) | 160 | 107 (meter) · unlocked | 108 (meter) | Ride cymbal and walking bass, no backbeat. Felt at 160 or 80. |
+| Trap (trap-140) | 140 | 70 (octave) | 70 (octave) | Half-time feel: snare on 3 only. Most counters say 70. |
+| Drum & bass (dnb-174) | 174 | 87 (octave) | 87 (octave) | Two-step break at 174. The half-time 87 trap. |
+| Breakbeat (breakbeat-136) | 136 | 136 ✓ | 136 ✓ | Syncopated break: kicks and snares rarely land on the beat together. |
+| Reggae (reggae-one-drop-75) | 75 | 150 (octave) | 75 ✓ · unlocked | One drop: kick and rim only on 3, skank on the off-beats. |
+| Live rock (rock-drift-118) | 118 | 118 ✓ · unlocked | 118 ✓ | Human drummer: tempo breathes ±1.5% and every hit is up to 12ms off. |
+| Downtempo (downtempo-no-kick-96) | 96 | 128 (meter) | 96 ✓ | No kick at all. Shaker, rim and a bass line carry the pulse. |
+| Jazz (jazz-swing-160) | 160 | 160 ✓ | 80 (octave) | Ride cymbal and walking bass, no backbeat. Felt at 160 or 80. |
 | Mix transition (tempo-change-120-to-128) | 128 | 128 ✓ | 128 ✓ | Plays 120 for 8 seconds, then 128. Measures how fast it re-locks. |
 
 Real tracks by genre, phone in room (34 tracks × 3 clips):
 
 | Set | Runs | Exact (±1 BPM) | Right up to octave | Octave errors (½×, 2×) | Meter errors (⅔×, 3⁄2×, ¾×) | Locked on a wrong value | No reading | Median time to right answer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Drum & Bass | 90 | 29% | 29% | 0% | 60% | 50% | 0% | 14.0s |
-| Rap & Hip-Hop | 3 | 0% | 0% | 0% | 67% | 67% | 0% | – |
-| Breakbeat | 3 | 0% | 0% | 0% | 100% | 100% | 0% | – |
-| Jazz | 3 | 67% | 100% | 33% | 0% | 0% | 0% | 11.7s |
-| Dancehall/Ragga/Reggaeton | 3 | 0% | 100% | 100% | 0% | 67% | 0% | – |
+| Drum & Bass | 90 | 79% | 79% | 0% | 0% | 12% | 0% | 5.5s |
+| Rap & Hip-Hop | 3 | 33% | 33% | 0% | 0% | 0% | 0% | 5.5s |
+| Breakbeat | 3 | 100% | 100% | 0% | 0% | 0% | 0% | 3.5s |
+| Jazz | 3 | 67% | 100% | 33% | 0% | 0% | 0% | 7.0s |
+| Dancehall/Ragga/Reggaeton | 3 | 100% | 100% | 0% | 0% | 0% | 0% | 10.0s |
