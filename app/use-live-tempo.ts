@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { TempoWorkerIn, TempoWorkerOut } from "./tempo-worker";
 import {
   buildOnsetWorkletSource,
   dueBeat,
   LiveTempoTracker,
-  nextOctaveShift,
+  TEMPO_RANGES,
+  type TempoRange,
   nudgeBeatAnchor,
-  shiftReading,
   ONSET_HOP,
   type TempoReading,
 } from "./tempo-engine";
@@ -30,7 +31,7 @@ type Session = {
   context: AudioContext;
   stream: MediaStream;
   analyser: AnalyserNode;
-  tracker: LiveTempoTracker;
+  analysis: TempoAnalysis;
   bins: Uint8Array<ArrayBuffer>;
   bands: Array<[number, number]>;
   levels: Float32Array;
@@ -51,6 +52,81 @@ function writePreference(on: boolean) {
     window.localStorage.setItem(PREFERENCE_KEY, on ? "1" : "0");
   } catch {
     // Private mode or blocked storage. Listening still works for this visit.
+  }
+}
+
+type TempoAnalysis = {
+  setRange: (range: TempoRange | null) => void;
+  reset: () => void;
+  stop: () => void;
+};
+
+/**
+ * Runs the tracker in a Web Worker fed straight from the audio worklet. If a
+ * worker cannot start, falls back to analysing on the page.
+ */
+function createTempoAnalysis(
+  worklet: AudioWorkletNode,
+  fps: number,
+  range: TempoRange | null,
+  onReading: (reading: TempoReading, periodMs: number | null) => void,
+): TempoAnalysis {
+  try {
+    const worker = new Worker(new URL("./tempo-worker.ts", import.meta.url), {
+      type: "module",
+    });
+    const channel = new MessageChannel();
+    worker.onmessage = (event: MessageEvent<TempoWorkerOut>) => {
+      onReading(event.data.reading, event.data.periodMs);
+    };
+    const init: TempoWorkerIn = { type: "init", fps, range, port: channel.port2 };
+    worker.postMessage(init, [channel.port2]);
+    worklet.port.postMessage({ port: channel.port1 }, [channel.port1]);
+    return {
+      setRange: (next) => worker.postMessage({ type: "range", range: next }),
+      reset: () => worker.postMessage({ type: "reset" }),
+      stop: () => worker.terminate(),
+    };
+  } catch {
+    const tracker = new LiveTempoTracker(fps);
+    tracker.setRange(range);
+    worklet.port.onmessage = (event: MessageEvent<number[]>) => {
+      tracker.push(event.data[0], event.data[1], event.data.slice(2));
+    };
+    const report = () => onReading(tracker.analyze(), tracker.periodMs);
+    const timer = window.setInterval(report, ANALYSIS_MS);
+    return {
+      setRange: (next) => {
+        tracker.setRange(next);
+        report();
+      },
+      reset: () => {
+        tracker.reset();
+        report();
+      },
+      stop: () => window.clearInterval(timer),
+    };
+  }
+}
+
+const RANGE_KEY = "tapbpm.range";
+
+function readRange() {
+  try {
+    const index = Number(window.localStorage.getItem(RANGE_KEY));
+    return Number.isInteger(index) && index >= 0 && index < TEMPO_RANGES.length
+      ? index
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeRange(index: number) {
+  try {
+    window.localStorage.setItem(RANGE_KEY, String(index));
+  } catch {
+    // Storage blocked: the range still applies for this visit.
   }
 }
 
@@ -88,9 +164,10 @@ export function useLiveTempo({
   const readingRef = useRef<TempoReading | null>(null);
   const beatAnchorRef = useRef<number | null>(null);
   const lastFiredRef = useRef(0);
-  // ½×/2× choice: the detected tempo is shown and pulsed at 2^shift.
-  const [octaveShift, setOctaveShift] = useState(0);
-  const octaveShiftRef = useRef(0);
+  const periodRef = useRef<number | null>(null);
+  // Index into TEMPO_RANGES, remembered between visits like a mixer setting.
+  const [rangeIndex, setRangeIndex] = useState(0);
+  const rangeIndexRef = useRef(0);
 
   useEffect(() => {
     onBeatRef.current = onBeat;
@@ -115,6 +192,7 @@ export function useLiveTempo({
     if (!session) return;
     cancelAnimationFrame(session.raf);
     window.clearInterval(session.timer);
+    session.analysis.stop();
     session.stream.getTracks().forEach((track) => track.stop());
     void session.context.close().catch(() => undefined);
   }, []);
@@ -125,8 +203,6 @@ export function useLiveTempo({
     writePreference(false);
     readingRef.current = null;
     beatAnchorRef.current = null;
-    octaveShiftRef.current = 0;
-    setOctaveShift(0);
     setReading(null);
     setNeedsGesture(false);
     setStatus("off");
@@ -218,16 +294,11 @@ export function useLiveTempo({
     worklet.connect(sink);
     sink.connect(context.destination);
 
-    const tracker = new LiveTempoTracker(context.sampleRate / ONSET_HOP);
-    worklet.port.onmessage = (event: MessageEvent<number[]>) => {
-      tracker.push(event.data[0], event.data[1], event.data.slice(2));
-    };
-
     const session: Session = {
       context,
       stream,
       analyser,
-      tracker,
+      analysis: null as unknown as TempoAnalysis,
       bins: new Uint8Array(analyser.frequencyBinCount),
       bands: buildBands(context.sampleRate, analyser.frequencyBinCount),
       levels: new Float32Array(EQ_BAR_COUNT),
@@ -237,10 +308,11 @@ export function useLiveTempo({
     sessionRef.current = session;
     beatAnchorRef.current = null;
     lastFiredRef.current = 0;
+    periodRef.current = null;
 
-    session.timer = window.setInterval(() => {
-      const next = tracker.analyze();
-      const periodMs = tracker.periodMs;
+    const onReading = (next: TempoReading, periodMs: number | null) => {
+      if (sessionRef.current !== session) return;
+      periodRef.current = periodMs;
       const now = performance.now();
       if (next.lastBeatAgoMs !== null && periodMs) {
         beatAnchorRef.current = nudgeBeatAnchor(
@@ -260,9 +332,15 @@ export function useLiveTempo({
         previous.locked !== next.locked ||
         previous.hasSignal !== next.hasSignal
       ) {
-        setReading(shiftReading(next, octaveShiftRef.current));
+        setReading(next);
       }
-    }, ANALYSIS_MS);
+    };
+    session.analysis = createTempoAnalysis(
+      worklet,
+      context.sampleRate / ONSET_HOP,
+      TEMPO_RANGES[rangeIndexRef.current].range,
+      onReading,
+    );
 
     const frame = () => {
       session.raf = requestAnimationFrame(frame);
@@ -288,11 +366,7 @@ export function useLiveTempo({
       }
 
       const current = readingRef.current;
-      const detectedPeriod = tracker.periodMs;
-      // Double time pulses twice per detected beat; half time every other.
-      const periodMs = detectedPeriod
-        ? detectedPeriod / 2 ** octaveShiftRef.current
-        : null;
+      const periodMs = periodRef.current;
       const anchor = beatAnchorRef.current;
       if (
         current?.hasSignal &&
@@ -327,20 +401,21 @@ export function useLiveTempo({
   }, []);
 
   const resetReading = useCallback(() => {
-    sessionRef.current?.tracker.reset();
+    sessionRef.current?.analysis.reset();
     readingRef.current = null;
     beatAnchorRef.current = null;
     setReading(null);
   }, []);
 
-  const cycleOctave = useCallback(() => {
-    const exact = readingRef.current?.exactBpm;
-    if (exact == null) return;
-    const shift = nextOctaveShift(exact, octaveShiftRef.current);
-    octaveShiftRef.current = shift;
-    setOctaveShift(shift);
+  const cycleRange = useCallback(() => {
+    const index = (rangeIndexRef.current + 1) % TEMPO_RANGES.length;
+    rangeIndexRef.current = index;
+    setRangeIndex(index);
+    writeRange(index);
+    const session = sessionRef.current;
+    if (!session) return;
     lastFiredRef.current = 0;
-    if (readingRef.current) setReading(shiftReading(readingRef.current, shift));
+    session.analysis.setRange(TEMPO_RANGES[index].range);
   }, []);
 
   const toggle = useCallback(() => {
@@ -351,6 +426,9 @@ export function useLiveTempo({
   // Pick up where the last visit left off, and pause with the screen.
   useEffect(() => {
     const autoStart = window.setTimeout(() => {
+      const savedRange = readRange();
+      rangeIndexRef.current = savedRange;
+      setRangeIndex(savedRange);
       if (readPreference()) void start();
     }, 0);
 
@@ -398,7 +476,7 @@ export function useLiveTempo({
     stop,
     resume,
     resetReading,
-    octaveShift,
-    cycleOctave,
+    rangeLabel: TEMPO_RANGES[rangeIndex].label,
+    cycleRange,
   };
 }

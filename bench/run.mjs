@@ -44,7 +44,15 @@ if (process.env.BENCH_TUNING) {
 
 // ---------- engine run ----------
 
-function track(samples) {
+// --range dj: simulate a DJ who set the mixer-style range for their set
+// (the octave-wide range that contains the tempo they want on screen).
+const djRange = args.includes("--range");
+function rangeFor(truth) {
+  if (!djRange) return null;
+  return [[70, 140], [90, 180]].find(([lo, hi]) => truth >= lo && truth < hi) ?? null;
+}
+
+function track(samples, range = null) {
   const fps = SAMPLE_RATE / ONSET_HOP;
   const detector = process.env.BENCH_DETECTOR
     ? JSON.parse(process.env.BENCH_DETECTOR)
@@ -55,6 +63,7 @@ function track(samples) {
     detector.crossovers,
   );
   const tracker = new LiveTempoTracker(fps);
+  tracker.setRange(range);
   const every = Math.round(fps * ANALYSIS_SECONDS);
   const timeline = [];
   let frames = 0;
@@ -153,7 +162,7 @@ function runCase({ id, group, truth, accept, from, clips }) {
         clip: clipIndex,
         condition,
         truth,
-        ...score(track(samples), { truth, accept, from }),
+        ...score(track(samples, rangeFor(accept[0])), { truth, accept, from }),
       });
     }
   }
@@ -180,6 +189,7 @@ function summarize(runs) {
     octaveErrors: pct(runs.filter((r) => r.octaveError).length, runs.length),
     meterErrors: pct(runs.filter((r) => r.meterError).length, runs.length),
     wrongLocks: pct(runs.filter((r) => r.wrongLock).length, runs.length),
+    locked: pct(runs.filter((r) => r.locked).length, runs.length),
     noReading: pct(runs.filter((r) => r.noReading).length, runs.length),
     medianTimeToCorrect: secs(median(runs.map((r) => r.timeToCorrect))),
   };
@@ -199,6 +209,7 @@ const SUMMARY_COLUMNS = [
   ["Right up to octave", (r) => r.octave],
   ["Octave errors (½×, 2×)", (r) => r.octaveErrors],
   ["Meter errors (⅔×, 3⁄2×, ¾×)", (r) => r.meterErrors],
+  ["Locked", (r) => r.locked],
   ["Locked on a wrong value", (r) => r.wrongLocks],
   ["No reading", (r) => r.noReading],
   ["Median time to right answer", (r) => r.medianTimeToCorrect],
@@ -277,7 +288,7 @@ const genreRows = [...new Set(localRuns.map((r) => r.group))].map((group) => ({
 }));
 
 const output = [
-  `Tempo benchmark · ${new Date().toISOString().slice(0, 10)} · ${((Date.now() - started) / 1000).toFixed(0)}s`,
+  `Tempo benchmark${djRange ? " · range set by DJ" : " · AUTO range"} · ${new Date().toISOString().slice(0, 10)} · ${((Date.now() - started) / 1000).toFixed(0)}s`,
   "",
   table(summaryRows, SUMMARY_COLUMNS),
   "",

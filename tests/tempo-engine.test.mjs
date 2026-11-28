@@ -40,10 +40,11 @@ function renderTrack({ bpm, seconds, noise = 0.02, offsetBeats = 0.37 }) {
   return samples;
 }
 
-function runTracker(samples) {
+function runTracker(samples, range = null) {
   const fps = SAMPLE_RATE / ONSET_HOP;
   const push = createOnsetDetector(SAMPLE_RATE, ONSET_HOP);
   const tracker = new LiveTempoTracker(fps);
+  tracker.setRange(range);
   const analyzeEvery = Math.round(fps * 0.5);
   let frames = 0;
   let reading = null;
@@ -141,15 +142,19 @@ test("fires each beat once at 60 fps and keeps the grid through nudges", () => {
   }
 });
 
-test("½×/2× control offers the other sensible octave", async () => {
-  const { nextOctaveShift, shiftReading } = await import("../app/tempo-engine.ts");
-  // 87 can double to 174 and back; 174 cannot double again.
-  assert.equal(nextOctaveShift(87, 0), 1);
-  assert.equal(nextOctaveShift(87, 1), 0);
-  assert.equal(nextOctaveShift(174, 0), -1);
-  assert.equal(nextOctaveShift(174, -1), 0);
-  // 120 has both: 240 is out of range, 60 is in.
-  assert.equal(nextOctaveShift(120, 0), -1);
-  const shown = shiftReading({ bpm: 87, exactBpm: 87.2, locked: true, confidence: 1, hasSignal: true, lastBeatAgoMs: 0 }, 1);
-  assert.equal(shown.bpm, 174);
+test("tempo ranges fold half and double time like a DJ mixer", async () => {
+  const { foldToRange, TEMPO_RANGES } = await import("../app/tempo-engine.ts");
+  const dnb = TEMPO_RANGES.find((entry) => entry.label === "90-179").range;
+  const low = TEMPO_RANGES.find((entry) => entry.label === "70-139").range;
+  assert.equal(foldToRange(87, dnb), 174);
+  assert.equal(foldToRange(174, dnb), 174);
+  assert.equal(foldToRange(140, low), 70);
+  assert.equal(foldToRange(180, dnb), 90);
+  assert.equal(foldToRange(96, null), 96);
+
+  // The tracker reports the range's octave for a two-step break.
+  const { SYNTH_CASES } = await import("../bench/synth.mjs");
+  const item = SYNTH_CASES.find((entry) => entry.id === "dnb-174");
+  const { reading } = runTracker(item.audio(), dnb);
+  assert.ok(Math.abs(reading.exactBpm - 174) <= 1, `read ${reading.exactBpm}`);
 });

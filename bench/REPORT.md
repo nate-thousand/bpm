@@ -26,37 +26,37 @@ The current real set is 34 tracks, 30 of them drum and bass, so it says a lot ab
 
 <!-- results -->
 
-Tempo benchmark · 2026-11-28 · 60s
+Tempo benchmark · range set by DJ · 2026-11-28 · 170s
 
-| Set | Runs | Exact (±1 BPM) | Exact, DJ octave | Right up to octave | Octave errors (½×, 2×) | Meter errors (⅔×, 3⁄2×, ¾×) | Locked on a wrong value | No reading | Median time to right answer |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Synthetic · clean | 11 | 64% | 64% | 100% | 36% | 0% | 36% | 0% | 3.5s |
-| Synthetic · phone in room | 11 | 73% | 73% | 100% | 27% | 0% | 18% | 0% | 3.5s |
-| Real tracks · clean | 102 | 75% | 37% | 75% | 0% | 1% | 5% | 0% | 6.5s |
-| Real tracks · phone in room | 102 | 77% | 37% | 78% | 1% | 2% | 9% | 0% | 5.5s |
+| Set | Runs | Exact (±1 BPM) | Exact, DJ octave | Right up to octave | Octave errors (½×, 2×) | Meter errors (⅔×, 3⁄2×, ¾×) | Locked | Locked on a wrong value | No reading | Median time to right answer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Synthetic · clean | 11 | 100% | 100% | 100% | 0% | 0% | 73% | 0% | 0% | 3.5s |
+| Synthetic · phone in room | 11 | 100% | 100% | 100% | 0% | 0% | 82% | 0% | 0% | 3.5s |
+| Real tracks · clean | 102 | 79% | 79% | 81% | 2% | 1% | 39% | 0% | 0% | 8.0s |
+| Real tracks · phone in room | 102 | 79% | 79% | 79% | 0% | 2% | 49% | 0% | 0% | 5.5s |
 
 Synthetic cases (final display after 20s):
 
 | Case | Truth | Clean | Phone in room | Why it's here |
 | --- | --- | --- | --- | --- |
-| House (house-124) | 124 | 124 ✓ | 124 ✓ | Four on the floor. The easy case every counter should nail. |
+| House (house-124) | 124 | 124 ✓ · unlocked | 124 ✓ · unlocked | Four on the floor. The easy case every counter should nail. |
 | Techno (techno-132) | 132 | 132 ✓ | 132 ✓ | Relentless kick with a rolling sixteenth bass. |
 | Hip-hop (boom-bap-90) | 90 | 90 ✓ | 90 ✓ | Swung hats, kick off the grid, snare on 2 and 4. |
-| Trap (trap-140) | 140 | 70 (octave) | 70 (octave) | Half-time feel: snare on 3 only. Most counters say 70. |
-| Drum & bass (dnb-174) | 174 | 87 (octave) | 87 (octave) · unlocked | Two-step break at 174. The half-time 87 trap. |
+| Trap (trap-140) | 140 | 140 ✓ | 140 ✓ | Half-time feel: snare on 3 only. Most counters say 70. |
+| Drum & bass (dnb-174) | 174 | 174 ✓ | 174 ✓ | Two-step break at 174. The half-time 87 trap. |
 | Breakbeat (breakbeat-136) | 136 | 136 ✓ | 136 ✓ | Syncopated break: kicks and snares rarely land on the beat together. |
-| Reggae (reggae-one-drop-75) | 75 | 150 (octave) | 75 ✓ | One drop: kick and rim only on 3, skank on the off-beats. |
-| Live rock (rock-drift-118) | 118 | 118 ✓ · unlocked | 118 ✓ | Human drummer: tempo breathes ±1.5% and every hit is up to 12ms off. |
-| Downtempo (downtempo-no-kick-96) | 96 | 189 (octave) | 96 ✓ | No kick at all. Shaker, rim and a bass line carry the pulse. |
-| Jazz (jazz-swing-160) | 160 | 160 ✓ | 80 (octave) | Ride cymbal and walking bass, no backbeat. Felt at 160 or 80. |
+| Reggae (reggae-one-drop-75) | 75 | 75 ✓ | 75 ✓ | One drop: kick and rim only on 3, skank on the off-beats. |
+| Live rock (rock-drift-118) | 118 | 118 ✓ · unlocked | 118 ✓ · unlocked | Human drummer: tempo breathes ±1.5% and every hit is up to 12ms off. |
+| Downtempo (downtempo-no-kick-96) | 96 | 96 ✓ · unlocked | 96 ✓ | No kick at all. Shaker, rim and a bass line carry the pulse. |
+| Jazz (jazz-swing-160) | 160 | 160 ✓ | 161 ✓ | Ride cymbal and walking bass, no backbeat. Felt at 160 or 80. |
 | Mix transition (tempo-change-120-to-128) | 128 | 128 ✓ | 128 ✓ | Plays 120 for 8 seconds, then 128. Measures how fast it re-locks. |
 
 Real tracks by genre, phone in room (34 tracks × 3 clips):
 
-| Set | Runs | Exact (±1 BPM) | Exact, DJ octave | Right up to octave | Octave errors (½×, 2×) | Meter errors (⅔×, 3⁄2×, ¾×) | Locked on a wrong value | No reading | Median time to right answer |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Drum & Bass | 90 | 79% | 36% | 79% | 0% | 0% | 9% | 0% | 5.5s |
-| Rap & Hip-Hop | 3 | 0% | 0% | 0% | 0% | 67% | 33% | 0% | – |
-| Breakbeat | 3 | 100% | 33% | 100% | 0% | 0% | 0% | 0% | 3.5s |
-| Jazz | 3 | 67% | 67% | 100% | 33% | 0% | 0% | 0% | 8.7s |
-| Dancehall/Ragga/Reggaeton | 3 | 100% | 100% | 100% | 0% | 0% | 0% | 0% | 10.0s |
+| Set | Runs | Exact (±1 BPM) | Exact, DJ octave | Right up to octave | Octave errors (½×, 2×) | Meter errors (⅔×, 3⁄2×, ¾×) | Locked | Locked on a wrong value | No reading | Median time to right answer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drum & Bass | 90 | 79% | 79% | 79% | 0% | 1% | 47% | 0% | 0% | 5.5s |
+| Rap & Hip-Hop | 3 | 33% | 33% | 33% | 0% | 33% | 0% | 0% | 0% | 9.0s |
+| Breakbeat | 3 | 100% | 100% | 100% | 0% | 0% | 100% | 0% | 0% | 3.5s |
+| Jazz | 3 | 100% | 100% | 100% | 0% | 0% | 67% | 0% | 0% | 11.5s |
+| Dancehall/Ragga/Reggaeton | 3 | 100% | 100% | 100% | 0% | 0% | 100% | 0% | 0% | 3.5s |

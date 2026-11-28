@@ -15,7 +15,6 @@ import {
   type RippleHandle,
 } from "@/components/canvasui/Ripple";
 import { EQ_BAR_COUNT, useLiveTempo } from "./use-live-tempo";
-import { nextOctaveShift } from "./tempo-engine";
 
 const DOT_COUNT = 8;
 const TOUCH_FEEDBACK_COUNT = 3;
@@ -1122,23 +1121,17 @@ export default function Home() {
               >
                 <MicIcon />
               </button>
-              {listening && liveReading?.exactBpm != null && (() => {
-                const detected = liveReading.exactBpm / 2 ** live.octaveShift;
-                const next = nextOctaveShift(detected, live.octaveShift);
-                if (next === live.octaveShift) return null;
-                const nextBpm = Math.round(detected * 2 ** next);
-                return (
-                  <button
-                    className={`icon-button octave-button ${live.octaveShift !== 0 ? "is-on" : ""}`}
-                    type="button"
-                    aria-label={`Show ${nextBpm} BPM instead (${next > live.octaveShift ? "double" : "half"} time)`}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={live.cycleOctave}
-                  >
-                    {next > live.octaveShift ? "2×" : "½×"}
-                  </button>
-                );
-              })()}
+              {listening && (
+                <button
+                  className={`icon-button range-button ${live.rangeLabel !== "AUTO" ? "is-on" : ""}`}
+                  type="button"
+                  aria-label={`Tempo range ${live.rangeLabel === "AUTO" ? "automatic" : `${live.rangeLabel} BPM`}. Tap to change.`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={live.cycleRange}
+                >
+                  {live.rangeLabel}
+                </button>
+              )}
               {isLocked && (
                 <button
                   ref={resetRef}

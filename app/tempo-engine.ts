@@ -27,6 +27,12 @@ export const TEMPO_TUNING = {
   familyPenalty: 0,
   /** Fit the family grid per band so it must land on the same instrument. */
   familyPerBand: true,
+  /** How band fits combine: "sum", "product" (must fit every band) or
+   * "relative" (each band's fit over its own best, so every band gets an
+   * equal vote however sparse it is). */
+  familyCombine: "sum" as "sum" | "product" | "relative",
+  /** How many leading candidates get their period fine-tuned. */
+  refineTop: 8,
   /** Measure repetition inside each band, so a kick and a later hat do not
    * look like a repeat. */
   acfPerBand: true,
@@ -42,6 +48,13 @@ export const TEMPO_TUNING = {
   backbeatBand: 1,
   /** Metrical relatives of each candidate peak that also get scored. */
   relatives: [1, 2 / 3, 3 / 2, 1 / 2, 2, 3 / 4, 4 / 3] as number[],
+  /** Lock when lockAgree of the last lockWindow readings agree... */
+  lockWindow: 4,
+  lockAgree: 3,
+  lockConfidence: 0.1,
+  /** ...and the winning rhythm beat the best different rhythm by this
+   * factor (1 disables). A close second means the call is a guess. */
+  lockMargin: 1.15,
 };
 
 /** Best grid phase for a period, on the combined envelope. */
@@ -175,6 +188,8 @@ type RawEstimate = {
   bpm: number;
   confidence: number;
   periodFrames: number;
+  /** Best family fit over the best fit of a different rhythm (not an octave). */
+  margin: number;
 };
 
 function autocorrelate(o: Float32Array, lag: number) {
@@ -203,7 +218,19 @@ export class LiveTempoTracker {
   private octaveDisagree = 0;
   private history: number[] = [];
   private lastConfidence = 0;
+  private margins: number[] = [];
   private lastPeriodFrames: number | null = null;
+  private range: TempoRange | null = null;
+
+  /** Fold every reading into this range (null: choose the octave itself). */
+  setRange(range: TempoRange | null) {
+    this.range = range;
+    if (this.current !== null) {
+      this.current = foldToRange(this.current, range);
+      this.displayed = Math.round(this.current);
+    }
+    this.history = this.history.map((bpm) => foldToRange(bpm, range));
+  }
 
   constructor(fps: number) {
     this.fps = fps;
@@ -242,6 +269,7 @@ export class LiveTempoTracker {
     this.disagree = 0;
     this.octaveDisagree = 0;
     this.history = [];
+    this.margins = [];
     this.lastConfidence = 0;
     this.lastPeriodFrames = null;
   }
@@ -345,6 +373,7 @@ export class LiveTempoTracker {
     }
     if (bestLag < 0) return null;
 
+    let margin = Infinity;
     if (TEMPO_TUNING.mode === "grid") {
       // Local maxima of the periodicity score are the candidate tempos; their
       // metrical relatives join so a 2/3 or 3/2 mistake can be corrected.
@@ -386,25 +415,80 @@ export class LiveTempoTracker {
       const familyEnvelopes = TEMPO_TUNING.familyPerBand ? bandEnvelopes : [o];
       let family = bestLag;
       let bestFit = -Infinity;
-      for (const period of candidates) {
-        let fitSum = 0;
-        for (const env of familyEnvelopes) {
-          fitSum += gridFit(env, period, TEMPO_TUNING.familyPenalty);
+      const familyFits: Array<[number, number]> = [];
+      const combine = (values: number[], best: number[]) => {
+        if (TEMPO_TUNING.familyCombine === "product") {
+          return values.reduce((acc, v) => acc * Math.max(1e-9, v), 1) **
+            (1 / values.length);
         }
-        const fit =
-          fitSum *
-          prior(period) ** TEMPO_TUNING.familyPriorPower *
-          periodicAt(period) ** TEMPO_TUNING.familyAcfPower;
+        return values.reduce(
+          (acc, v, band) =>
+            acc +
+            (TEMPO_TUNING.familyCombine === "relative"
+              ? Math.max(1e-9, v) / best[band]
+              : v),
+          0,
+        );
+      };
+      const bandFitsAt = (period: number) =>
+        familyEnvelopes.map((env) =>
+          gridFit(env, period, TEMPO_TUNING.familyPenalty),
+        );
+      const weight = (period: number) =>
+        prior(period) ** TEMPO_TUNING.familyPriorPower *
+        periodicAt(period) ** TEMPO_TUNING.familyAcfPower;
+
+      // Coarse pass over all candidates.
+      const coarse = [...candidates].map((period) => ({
+        period,
+        bands: bandFitsAt(period),
+      }));
+      const bandBest = familyEnvelopes.map((_, band) =>
+        Math.max(1e-9, ...coarse.map((entry) => entry.bands[band])),
+      );
+      const scored = coarse
+        .map((entry) => ({
+          period: entry.period,
+          fit: combine(entry.bands, bandBest) * weight(entry.period),
+        }))
+        .sort((a, b) => b.fit - a.fit);
+
+      // Fine pass: candidates come from whole-frame lags, and a fraction of a
+      // frame adds up to several frames of drift across the window, which
+      // can sink the true beat. Tune the leaders in tenth-frame steps.
+      for (const entry of scored.slice(0, TEMPO_TUNING.refineTop)) {
+        for (let offset = -0.6; offset <= 0.6001; offset += 0.1) {
+          const period = entry.period + offset;
+          if (period < minLag || period > maxLag) continue;
+          const fit = combine(bandFitsAt(period), bandBest) * weight(period);
+          if (fit > entry.fit) {
+            entry.fit = fit;
+            entry.period = period;
+          }
+        }
+      }
+      for (const { period, fit } of scored) {
+        familyFits.push([period, fit]);
         if (fit > bestFit) {
           bestFit = fit;
           family = period;
         }
       }
 
-      // Stage 2: half, normal or double time within that family.
+      // How clearly this rhythm won: compare with the best candidate that is
+      // not the same tempo or an octave of it.
+      const related = (a: number, b: number) =>
+        [0.5, 1, 2].some((m) => Math.abs(a / b - m) / m < 0.03);
+      const rival = familyFits
+        .filter(([period]) => !related(period, family))
+        .reduce((max, [, fit]) => Math.max(max, fit), 1e-9);
+      margin = bestFit / rival;
+
+      // Stage 2: half, normal or double time within that family. With a
+      // range set, the range decides instead (folded below).
       let chosen = family;
       let bestOctave = -Infinity;
-      for (const ratio of [0.5, 1, 2]) {
+      for (const ratio of this.range ? [1] : [0.5, 1, 2]) {
         const period = family * ratio;
         if (period < minLag || period > maxLag) continue;
         let fit =
@@ -440,7 +524,11 @@ export class LiveTempoTracker {
       peakValue,
       autocorrelate(o, peakLag + 1),
     );
-    const periodFrames = (peakLag + offset) / multiple;
+    let periodFrames = (peakLag + offset) / multiple;
+    if (this.range) {
+      const bpm = (this.fps * 60) / periodFrames;
+      periodFrames *= bpm / foldToRange(bpm, this.range);
+    }
     const confidence = Math.max(
       0,
       Math.min(1, autocorrelate(o, bestLag) / zero),
@@ -450,6 +538,7 @@ export class LiveTempoTracker {
       bpm: (this.fps * 60) / periodFrames,
       confidence,
       periodFrames,
+      margin,
     };
   }
 
@@ -515,19 +604,31 @@ export class LiveTempoTracker {
         }
       }
       this.history.push(raw.bpm);
-      if (this.history.length > 6) this.history.shift();
+      this.margins.push(raw.margin);
+      const keep = Math.max(6, TEMPO_TUNING.lockWindow);
+      if (this.history.length > keep) this.history.shift();
+      if (this.margins.length > keep) this.margins.shift();
     } else if (raw) {
       this.lastConfidence = raw.confidence;
     }
 
-    const recent = this.history.slice(-4);
+    const { lockWindow, lockAgree, lockConfidence, lockMargin } = TEMPO_TUNING;
+    const recent = this.history.slice(-lockWindow);
     const agreeing =
-      recent.length >= 4 &&
+      recent.length >= lockWindow &&
       this.current !== null &&
-      // Three of the last four agree, so one stray reading does not unlock.
+      // Most recent readings agree, so one stray reading does not unlock.
       recent.filter((value) => Math.abs(value - this.current!) <= 2).length >=
-        3;
-    const locked = hasSignal && agreeing && this.lastConfidence >= 0.1;
+        lockAgree;
+    const recentMargins = this.margins.slice(-lockWindow).sort((a, b) => a - b);
+    const typicalMargin = recentMargins.length
+      ? recentMargins[Math.floor(recentMargins.length / 2)]
+      : 0;
+    const locked =
+      hasSignal &&
+      agreeing &&
+      this.lastConfidence >= lockConfidence &&
+      typicalMargin >= lockMargin;
 
     if (this.current !== null) {
       if (
@@ -590,25 +691,24 @@ export function dueBeat(
 }
 
 /**
- * The ½×/2× control. Given the detected tempo and the current octave shift
- * (-1 half, 0 as detected, 1 double), returns the shift a tap moves to:
- * the other musically sensible reading within 60 to 210 BPM.
+ * Tempo ranges, as on Pioneer DJM auto BPM counters. Each is one octave wide
+ * (high is exclusive), so half and double time cannot both fit: in 90-179,
+ * drum and bass is always 174, never 87. null means automatic.
  */
-export function nextOctaveShift(detectedBpm: number, shift: number) {
-  const options = [0, 1, -1].filter((candidate) => {
-    const shown = detectedBpm * 2 ** candidate;
-    return shown >= 60 && shown <= 210;
-  });
-  if (options.length < 2) return 0;
-  const index = options.indexOf(shift);
-  return options[(index + 1) % options.length];
-}
+export type TempoRange = readonly [number, number];
+export const TEMPO_RANGES: ReadonlyArray<{ label: string; range: TempoRange | null }> = [
+  { label: "AUTO", range: null },
+  { label: "70-139", range: [70, 140] },
+  { label: "90-179", range: [90, 180] },
+];
 
-/** Applies an octave shift to a reading for display. */
-export function shiftReading(reading: TempoReading, shift: number): TempoReading {
-  if (shift === 0 || reading.exactBpm === null) return reading;
-  const exact = reading.exactBpm * 2 ** shift;
-  return { ...reading, exactBpm: exact, bpm: Math.round(exact) };
+/** Doubles or halves a tempo until it sits inside the range. */
+export function foldToRange(bpm: number, range: TempoRange | null) {
+  if (!range || !(bpm > 0)) return bpm;
+  let folded = bpm;
+  while (folded < range[0]) folded *= 2;
+  while (folded >= range[1]) folded /= 2;
+  return folded;
 }
 
 /** Worklet source, built from the same detector the tests exercise. */
@@ -619,13 +719,18 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.push = createOnsetDetector(sampleRate, options.processorOptions.hop);
+    // Frames go to the analysis worker once the page hands over its port.
+    this.out = this.port;
+    this.port.onmessage = (event) => {
+      if (event.data && event.data.port) this.out = event.data.port;
+    };
   }
   process(inputs) {
     const channel = inputs[0] && inputs[0][0];
     if (channel) {
       for (let i = 0; i < channel.length; i += 1) {
         const result = this.push(channel[i]);
-        if (result) this.port.postMessage(result);
+        if (result) this.out.postMessage(result);
       }
     }
     return true;

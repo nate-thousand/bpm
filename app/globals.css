@@ -445,14 +445,18 @@ body {
   opacity: 1;
 }
 
-.icon-button.octave-button {
+.icon-button.range-button {
+  width: auto;
+  min-width: 44px;
+  flex: 0 0 auto;
+  padding: 0 8px;
   font: inherit;
-  font-size: 13px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
 
-.icon-button.octave-button.is-on {
+.icon-button.range-button.is-on {
   color: var(--signal);
 }
 
