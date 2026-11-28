@@ -617,6 +617,10 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
     const content = contentRef.current;
     const output = outputRef.current;
     if (!source || !content || !output) return;
+    // Without native HTML-in-canvas, the fallback screenshots the page and
+    // paints that frozen copy over the live UI while a ripple plays, which
+    // hides every update for seconds. Show the plain page instead.
+    if (!native) return;
     instanceRef.current = createRipple(
       { source, content, output },
       initialOptions,
@@ -675,6 +679,7 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
       <canvas
         ref={outputRef}
         aria-hidden
+        hidden={!native}
         style={{
           position: "absolute",
           inset: 0,
@@ -682,6 +687,7 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
           height: "100%",
           pointerEvents: "none",
           zIndex: 10,
+          display: native ? undefined : "none",
         }}
       />
     </div>

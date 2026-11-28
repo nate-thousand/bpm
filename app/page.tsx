@@ -446,7 +446,10 @@ export default function Home() {
   );
 
   const live = useLiveTempo({ onBeat: handleLiveBeat });
-  const listening = live.listening;
+  // Tap mode stays fully usable until the mic is actually live, since a
+  // permission prompt can sit unanswered.
+  const listening = live.status === "listening";
+  const micLive = listening;
   const liveReading = live.reading;
   const isLiveLocked = listening && Boolean(liveReading?.locked);
   const isLocked = listening ? isLiveLocked : isTapLocked;
@@ -466,24 +469,24 @@ export default function Home() {
     : tapDisplayText;
 
   const micNotice =
-    live.status === "blocked"
-      ? "MIC BLOCKED"
-      : live.status === "unsupported"
-        ? "MIC NEEDS HTTPS"
-        : live.status === "error"
-          ? "MIC UNAVAILABLE"
-          : null;
+    live.status === "starting"
+      ? "OPENING MIC"
+      : live.status === "blocked"
+        ? "MIC BLOCKED"
+        : live.status === "unsupported"
+          ? "MIC NEEDS HTTPS"
+          : live.status === "error"
+            ? "MIC UNAVAILABLE"
+            : null;
 
   const statusMeta = listening
-    ? live.status === "starting"
-      ? "OPENING MIC"
-      : live.needsGesture
-        ? "TAP TO LISTEN"
-        : liveReading && !liveReading.hasSignal
-          ? "NO SIGNAL"
-          : isLiveLocked
-            ? "BPM LOCKED"
-            : "LISTENING"
+    ? live.needsGesture
+      ? "TAP TO LISTEN"
+      : liveReading && !liveReading.hasSignal
+        ? "NO SIGNAL"
+        : isLiveLocked
+          ? "BPM LOCKED"
+          : "LISTENING"
     : tapScreenState === "start" && micNotice
       ? micNotice
       : tapStatusMeta;
@@ -539,7 +542,7 @@ export default function Home() {
       if (!event.isPrimary || !isPrimaryMouseButton) return;
 
       event.preventDefault();
-      if (listening) {
+      if (micLive) {
         // The song keeps time now. A tap only wakes audio and answers the touch.
         live.resume();
         playTapFeedback(
@@ -564,7 +567,7 @@ export default function Home() {
         pointerType: event.pointerType,
       });
     },
-    [listening, live, playTapFeedback, registerTap],
+    [micLive, live, playTapFeedback, registerTap],
   );
 
   const resetTaps = useCallback(() => {
@@ -616,13 +619,13 @@ export default function Home() {
       if (event.code === "Space") {
         if (isInteractive) return;
         event.preventDefault();
-        if (!listening) registerTap();
+        if (!micLive) registerTap();
       }
       if (event.code === "Escape") reset();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [listening, registerTap, reset]);
+  }, [micLive, registerTap, reset]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1105,9 +1108,9 @@ export default function Home() {
                 <ThemeIcon />
               </button>
               <button
-                className={`icon-button mic-button ${listening ? "is-on" : ""}`}
+                className={`icon-button mic-button ${live.listening ? "is-on" : ""}`}
                 type="button"
-                aria-pressed={listening}
+                aria-pressed={live.listening}
                 aria-label={
                   listening
                     ? "Stop listening through the microphone"
