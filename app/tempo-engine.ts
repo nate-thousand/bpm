@@ -7,6 +7,23 @@ export const MAX_BPM = 200;
 const WINDOW_SECONDS = 8;
 const MIN_SECONDS = 3;
 const PHASE_SECONDS = 4;
+/** How long a tapped tempo steers the reading. */
+const HINT_SECONDS = 45;
+/** Taps are a few percent off; anything within this counts as the same tempo. */
+const HINT_TOLERANCE = 0.05;
+/** How much a rhythm that does not match the taps is held back. */
+const HINT_MISMATCH = 0.3;
+/** Audio fit by which a rhythm must beat the tapped one to overrule taps. */
+const HINT_CONFLICT = 1.25;
+/** Readings in a row that must agree with the taps to lock. */
+const HINT_LOCK_READINGS = 2;
+
+/** True when a and b are the same tempo, or half or double of it. */
+function nearOctave(a: number, b: number, tolerance: number) {
+  const octaves = Math.log2(a / b);
+  return Math.abs(octaves - Math.round(octaves)) < Math.log2(1 + tolerance) &&
+    Math.abs(Math.round(octaves)) <= 1;
+}
 
 /**
  * Candidate-tempo scoring. A true beat period repeats at 2 and 4 beats (half
@@ -221,6 +238,40 @@ export class LiveTempoTracker {
   private margins: number[] = [];
   private lastPeriodFrames: number | null = null;
   private range: TempoRange | null = null;
+  private hint: number | null = null;
+  private hintUntil = 0;
+  /** The shown tempo came from taps and has not been measured yet. */
+  private fromTaps = false;
+
+  /**
+   * A tempo the DJ tapped while listening. For a while it decides the rhythm
+   * and the octave, so a close call between two tempos settles at once, and
+   * a reading that agrees with it can lock sooner.
+   */
+  setHint(bpm: number | null) {
+    if (bpm === null || !Number.isFinite(bpm) || bpm < 40 || bpm > 250) {
+      this.hint = null;
+      return;
+    }
+    this.hint = bpm;
+    this.hintUntil = this.written + this.fps * HINT_SECONDS;
+    const shown = foldToRange(bpm, this.range);
+    // Show the tapped tempo straight away; the audio confirms or corrects it.
+    if (this.current === null || !nearOctave(this.current, bpm, 0.04)) {
+      this.current = shown;
+      this.displayed = Math.round(shown);
+      this.fromTaps = true;
+      this.history = [];
+      this.margins = [];
+      this.disagree = 0;
+      this.octaveDisagree = 0;
+    }
+  }
+
+  private activeHint() {
+    if (this.hint !== null && this.written > this.hintUntil) this.hint = null;
+    return this.hint;
+  }
 
   /** Fold every reading into this range (null: choose the octave itself). */
   setRange(range: TempoRange | null) {
@@ -272,6 +323,8 @@ export class LiveTempoTracker {
     this.margins = [];
     this.lastConfidence = 0;
     this.lastPeriodFrames = null;
+    this.hint = null;
+    this.fromTaps = false;
   }
 
   /** Most recent `count` frames, oldest first, with a local-mean threshold. */
@@ -467,7 +520,29 @@ export class LiveTempoTracker {
           }
         }
       }
-      for (const { period, fit } of scored) {
+      // A tapped tempo picks between rhythms the audio finds close. If the
+      // audio clearly prefers a rhythm the taps do not match, the taps were
+      // off and are dropped.
+      let hint = this.activeHint();
+      const matchesHint = (period: number) =>
+        hint !== null &&
+        nearOctave((this.fps * 60) / period, hint, HINT_TOLERANCE);
+      if (hint !== null) {
+        let matching = 0;
+        let other = 0;
+        for (const { period, fit } of scored) {
+          if (matchesHint(period)) matching = Math.max(matching, fit);
+          else other = Math.max(other, fit);
+        }
+        if (matching * HINT_CONFLICT < other) {
+          this.hint = null;
+          hint = null;
+        }
+      }
+      const hintWeight = (period: number) =>
+        hint === null || matchesHint(period) ? 1 : HINT_MISMATCH;
+      for (const { period, fit: rawFit } of scored) {
+        const fit = rawFit * hintWeight(period);
         familyFits.push([period, fit]);
         if (fit > bestFit) {
           bestFit = fit;
@@ -483,12 +558,18 @@ export class LiveTempoTracker {
         .filter(([period]) => !related(period, family))
         .reduce((max, [, fit]) => Math.max(max, fit), 1e-9);
       margin = bestFit / rival;
+      // The audio and the DJ agree on the rhythm: that is a clear winner.
+      if (hint !== null && hintWeight(family) === 1) {
+        margin = Math.max(margin, TEMPO_TUNING.lockMargin);
+      }
 
       // Stage 2: half, normal or double time within that family. With a
       // range set, the range decides instead (folded below).
       let chosen = family;
       let bestOctave = -Infinity;
-      for (const ratio of this.range ? [1] : [0.5, 1, 2]) {
+      const tappedOctave =
+        hint !== null && !this.range && hintWeight(family) === 1;
+      for (const ratio of this.range || tappedOctave ? [1] : [0.5, 1, 2]) {
         const period = family * ratio;
         if (period < minLag || period > maxLag) continue;
         let fit =
@@ -503,6 +584,13 @@ export class LiveTempoTracker {
           bestOctave = fit;
           chosen = period;
         }
+      }
+      if (tappedOctave && hint !== null) {
+        // Use the octave the DJ tapped.
+        const bpm = (this.fps * 60) / chosen;
+        const octave = 2 ** Math.round(Math.log2(hint / bpm));
+        const period = chosen / octave;
+        if (period >= minLag && period <= maxLag) chosen = period;
       }
       bestLag = Math.round(chosen);
     }
@@ -579,7 +667,14 @@ export class LiveTempoTracker {
         this.current = raw.bpm;
       } else {
         const ratio = raw.bpm / this.current;
-        if (Math.abs(ratio - 1) < 0.04) {
+        if (this.fromTaps && Math.abs(ratio - 1) < HINT_TOLERANCE + 0.01) {
+          // Taps are a few percent off; the first measurement replaces them.
+          this.current = raw.bpm;
+          this.displayed = Math.round(raw.bpm);
+          this.fromTaps = false;
+          this.disagree = 0;
+          this.octaveDisagree = 0;
+        } else if (Math.abs(ratio - 1) < 0.04) {
           this.current = this.current * 0.65 + raw.bpm * 0.35;
           this.disagree = 0;
           this.octaveDisagree = 0;
@@ -591,6 +686,7 @@ export class LiveTempoTracker {
           this.octaveDisagree += 1;
           if (this.octaveDisagree >= 8) {
             this.current = raw.bpm;
+            this.fromTaps = false;
             this.history = [];
             this.octaveDisagree = 0;
           }
@@ -598,6 +694,7 @@ export class LiveTempoTracker {
           this.disagree += 1;
           if (this.disagree >= 3) {
             this.current = raw.bpm;
+            this.fromTaps = false;
             this.history = [];
             this.disagree = 0;
           }
@@ -612,7 +709,14 @@ export class LiveTempoTracker {
       this.lastConfidence = raw.confidence;
     }
 
-    const { lockWindow, lockAgree, lockConfidence, lockMargin } = TEMPO_TUNING;
+    const { lockConfidence, lockMargin } = TEMPO_TUNING;
+    const hint = this.activeHint();
+    const hinted =
+      hint !== null &&
+      this.current !== null &&
+      nearOctave(this.current, hint, HINT_TOLERANCE);
+    const lockWindow = hinted ? HINT_LOCK_READINGS : TEMPO_TUNING.lockWindow;
+    const lockAgree = hinted ? HINT_LOCK_READINGS : TEMPO_TUNING.lockAgree;
     const recent = this.history.slice(-lockWindow);
     const agreeing =
       recent.length >= lockWindow &&
@@ -626,6 +730,7 @@ export class LiveTempoTracker {
       : 0;
     const locked =
       hasSignal &&
+      !this.fromTaps &&
       agreeing &&
       this.lastConfidence >= lockConfidence &&
       typicalMargin >= lockMargin;

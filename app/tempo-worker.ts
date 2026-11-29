@@ -8,6 +8,7 @@ import { LiveTempoTracker, type TempoRange } from "./tempo-engine";
 export type TempoWorkerIn =
   | { type: "init"; fps: number; range: TempoRange | null; port: MessagePort }
   | { type: "range"; range: TempoRange | null }
+  | { type: "hint"; bpm: number | null }
   | { type: "reset" };
 
 export type TempoWorkerOut = {
@@ -41,6 +42,9 @@ addEventListener("message", (event: MessageEvent<TempoWorkerIn>) => {
     setInterval(analyze, ANALYSIS_MS);
   } else if (message.type === "range") {
     tracker?.setRange(message.range);
+    analyze();
+  } else if (message.type === "hint") {
+    tracker?.setHint(message.bpm);
     analyze();
   } else if (message.type === "reset") {
     tracker?.reset();

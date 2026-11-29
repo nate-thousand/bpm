@@ -58,6 +58,7 @@ function writePreference(on: boolean) {
 type TempoAnalysis = {
   setRange: (range: TempoRange | null) => void;
   reset: () => void;
+  hint: (bpm: number | null) => void;
   stop: () => void;
 };
 
@@ -85,6 +86,7 @@ function createTempoAnalysis(
     return {
       setRange: (next) => worker.postMessage({ type: "range", range: next }),
       reset: () => worker.postMessage({ type: "reset" }),
+      hint: (bpm) => worker.postMessage({ type: "hint", bpm }),
       stop: () => worker.terminate(),
     };
   } catch {
@@ -102,6 +104,10 @@ function createTempoAnalysis(
       },
       reset: () => {
         tracker.reset();
+        report();
+      },
+      hint: (bpm) => {
+        tracker.setHint(bpm);
         report();
       },
       stop: () => window.clearInterval(timer),
@@ -407,6 +413,23 @@ export function useLiveTempo({
     setReading(null);
   }, []);
 
+  // Taps while listening: four steady ones become a hint for the tracker.
+  const hintTapsRef = useRef<number[]>([]);
+  const tapHint = useCallback((time: number) => {
+    const taps = hintTapsRef.current;
+    if (taps.length && time - taps[taps.length - 1] > 2000) taps.length = 0;
+    taps.push(time);
+    if (taps.length > 8) taps.shift();
+    if (taps.length < 4) return;
+    const intervals = taps.slice(1).map((tap, index) => tap - taps[index]);
+    const sorted = [...intervals].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    // Uneven taps would steer the reading wrong, so they are not sent.
+    if (intervals.some((value) => Math.abs(value / median - 1) > 0.12)) return;
+    const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+    sessionRef.current?.analysis.hint(60000 / mean);
+  }, []);
+
   const cycleRange = useCallback(() => {
     const index = (rangeIndexRef.current + 1) % TEMPO_RANGES.length;
     rangeIndexRef.current = index;
@@ -476,6 +499,7 @@ export function useLiveTempo({
     stop,
     resume,
     resetReading,
+    tapHint,
     rangeLabel: TEMPO_RANGES[rangeIndex].label,
     cycleRange,
   };

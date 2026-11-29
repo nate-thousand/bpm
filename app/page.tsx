@@ -543,8 +543,9 @@ export default function Home() {
 
       event.preventDefault();
       if (micLive) {
-        // The song keeps time now. A tap only wakes audio and answers the touch.
+        // The song keeps time now. Steady taps help it settle faster.
         live.resume();
+        live.tapHint(performance.now());
         playTapFeedback(
           {
             clientX: event.clientX,

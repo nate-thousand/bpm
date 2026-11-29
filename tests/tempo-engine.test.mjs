@@ -158,3 +158,39 @@ test("tempo ranges fold half and double time like a DJ mixer", async () => {
   const { reading } = runTracker(item.audio(), dnb);
   assert.ok(Math.abs(reading.exactBpm - 174) <= 1, `read ${reading.exactBpm}`);
 });
+
+test("steady taps settle the octave and lock fast; audio overrules wrong taps", async () => {
+  const { SYNTH_CASES } = await import("../bench/synth.mjs");
+  const fps = SAMPLE_RATE / ONSET_HOP;
+  const run = (samples, hint) => {
+    const push = createOnsetDetector(SAMPLE_RATE, ONSET_HOP);
+    const tracker = new LiveTempoTracker(fps);
+    const every = Math.round(fps * 0.5);
+    let frames = 0;
+    let firstLock = null;
+    let reading = null;
+    for (const sample of samples) {
+      const result = push(sample);
+      if (!result) continue;
+      tracker.push(result[0], result[1], result.slice(2));
+      frames += 1;
+      if (frames === Math.round(fps * 2)) tracker.setHint(hint);
+      if (frames % every === 0) {
+        reading = tracker.analyze();
+        if (reading.locked && firstLock === null) firstLock = frames / fps;
+      }
+    }
+    return { reading, firstLock };
+  };
+  // Half-time readings without taps; taps 2% fast fix them.
+  for (const id of ["trap-140", "dnb-174", "reggae-one-drop-75"]) {
+    const item = SYNTH_CASES.find((entry) => entry.id === id);
+    const { reading, firstLock } = run(item.audio(), item.truth * 1.02);
+    assert.ok(Math.abs(reading.exactBpm - item.truth) <= 1, `${id}: ${reading.exactBpm}`);
+    assert.ok(firstLock !== null && firstLock <= 5, `${id}: locked at ${firstLock}`);
+  }
+  // Taps at 2/3 tempo on a clear break are ignored.
+  const item = SYNTH_CASES.find((entry) => entry.id === "breakbeat-136");
+  const { reading } = run(item.audio(), (item.truth * 2) / 3);
+  assert.ok(Math.abs(reading.exactBpm - 136) <= 1, `read ${reading.exactBpm}`);
+});
