@@ -15,6 +15,8 @@ const HINT_TOLERANCE = 0.05;
 const HINT_MISMATCH = 0.3;
 /** Audio fit by which a rhythm must beat the tapped one to overrule taps. */
 const HINT_CONFLICT = 1.25;
+/** How long one neural result steers the reading. */
+const NEURAL_SECONDS = 6;
 /** Readings in a row that must agree with the taps to lock. */
 const HINT_LOCK_READINGS = 2;
 
@@ -268,9 +270,29 @@ export class LiveTempoTracker {
     }
   }
 
+  private neural: number | null = null;
+  private neuralUntil = 0;
+  private neuralIgnored = false;
+
+  /**
+   * The neural beat tracker's tempo for the last few seconds. It steers the
+   * rhythm and octave like taps do (taps win), and is ignored for any
+   * reading where the audio clearly prefers another rhythm.
+   */
+  setNeural(bpm: number | null) {
+    if (bpm === null || !Number.isFinite(bpm) || bpm < 40 || bpm > 250) {
+      this.neural = null;
+      return;
+    }
+    this.neural = bpm;
+    this.neuralUntil = this.written + this.fps * NEURAL_SECONDS;
+  }
+
   private activeHint() {
     if (this.hint !== null && this.written > this.hintUntil) this.hint = null;
-    return this.hint;
+    if (this.hint !== null) return this.hint;
+    if (this.neural !== null && this.written > this.neuralUntil) this.neural = null;
+    return this.neuralIgnored ? null : this.neural;
   }
 
   /** Fold every reading into this range (null: choose the octave itself). */
@@ -325,6 +347,7 @@ export class LiveTempoTracker {
     this.lastPeriodFrames = null;
     this.hint = null;
     this.fromTaps = false;
+    this.neural = null;
   }
 
   /** Most recent `count` frames, oldest first, with a local-mean threshold. */
@@ -535,7 +558,9 @@ export class LiveTempoTracker {
           else other = Math.max(other, fit);
         }
         if (matching * HINT_CONFLICT < other) {
-          this.hint = null;
+          // Wrong taps are dropped; the network is skipped for this reading.
+          if (this.hint !== null) this.hint = null;
+          else this.neuralIgnored = true;
           hint = null;
         }
       }
@@ -559,7 +584,7 @@ export class LiveTempoTracker {
         .reduce((max, [, fit]) => Math.max(max, fit), 1e-9);
       margin = bestFit / rival;
       // The audio and the DJ agree on the rhythm: that is a clear winner.
-      if (hint !== null && hintWeight(family) === 1) {
+      if (this.hint !== null && hint !== null && hintWeight(family) === 1) {
         margin = Math.max(margin, TEMPO_TUNING.lockMargin);
       }
 
@@ -660,7 +685,14 @@ export class LiveTempoTracker {
       this.history = [];
     }
 
+    this.neuralIgnored = false;
     const raw = hasSignal ? this.estimate() : null;
+    const steer = this.activeHint();
+    // A reading that agrees with the taps or the network switches at once.
+    const steered =
+      raw !== null &&
+      steer !== null &&
+      nearOctave(raw.bpm, steer, HINT_TOLERANCE);
     if (raw && raw.confidence >= 0.06) {
       this.lastConfidence = raw.confidence;
       if (this.current === null) {
@@ -684,7 +716,7 @@ export class LiveTempoTracker {
         ) {
           // Half or double time is the same song. Switch only if it persists.
           this.octaveDisagree += 1;
-          if (this.octaveDisagree >= 8) {
+          if (this.octaveDisagree >= (steered ? 2 : 8)) {
             this.current = raw.bpm;
             this.fromTaps = false;
             this.history = [];
@@ -692,7 +724,7 @@ export class LiveTempoTracker {
           }
         } else {
           this.disagree += 1;
-          if (this.disagree >= 3) {
+          if (this.disagree >= (steered ? 2 : 3)) {
             this.current = raw.bpm;
             this.fromTaps = false;
             this.history = [];
@@ -710,7 +742,8 @@ export class LiveTempoTracker {
     }
 
     const { lockConfidence, lockMargin } = TEMPO_TUNING;
-    const hint = this.activeHint();
+    // Only taps speed up the lock; the network steers but locks the usual way.
+    const hint = this.activeHint() === this.hint ? this.hint : null;
     const hinted =
       hint !== null &&
       this.current !== null &&
@@ -828,7 +861,12 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
     this.out = this.port;
     this.port.onmessage = (event) => {
       if (event.data && event.data.port) this.out = event.data.port;
+      if (event.data && event.data.audioPort) this.audioOut = event.data.audioPort;
     };
+    // Raw audio for the neural tracker, in blocks of 2048 samples.
+    this.audioOut = null;
+    this.block = new Float32Array(2048);
+    this.blockFill = 0;
   }
   process(inputs) {
     const channel = inputs[0] && inputs[0][0];
@@ -836,6 +874,16 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
       for (let i = 0; i < channel.length; i += 1) {
         const result = this.push(channel[i]);
         if (result) this.out.postMessage(result);
+      }
+      if (this.audioOut) {
+        for (let i = 0; i < channel.length; i += 1) {
+          this.block[this.blockFill++] = channel[i];
+          if (this.blockFill === this.block.length) {
+            this.audioOut.postMessage(this.block, [this.block.buffer]);
+            this.block = new Float32Array(2048);
+            this.blockFill = 0;
+          }
+        }
       }
     }
     return true;

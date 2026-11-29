@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TempoWorkerIn, TempoWorkerOut } from "./tempo-worker";
+import type { NeuralWorkerIn, NeuralWorkerOut } from "./neural-worker";
 import {
   buildOnsetWorkletSource,
   dueBeat,
@@ -62,6 +63,50 @@ type TempoAnalysis = {
   stop: () => void;
 };
 
+/** Neural results below this confidence are not passed on. */
+const NEURAL_MIN_CONFIDENCE = 0.6;
+
+/**
+ * Starts the neural beat tracker beside the tempo worker. It loads a 10 MB
+ * model once (then cached), so readings work without it until it is ready;
+ * if it cannot start, listening carries on without it.
+ */
+function startNeural(worklet: AudioWorkletNode, tempo: Worker) {
+  try {
+    const neural = new Worker(new URL("./neural-worker.ts", import.meta.url), {
+      type: "module",
+    });
+    const audio = new MessageChannel();
+    const root = document.documentElement;
+    neural.onmessage = (event: MessageEvent<NeuralWorkerOut>) => {
+      const message = event.data;
+      if (message.type === "ready") root.dataset.neural = "ready";
+      else if (message.type === "error") root.dataset.neural = "error";
+      else if (message.type === "tempo") {
+        const { tempo: result, ms } = message;
+        root.dataset.neural = result
+          ? `${result.bpm.toFixed(1)} ${result.confidence.toFixed(2)} ${Math.round(ms)}ms`
+          : `none ${Math.round(ms)}ms`;
+        if (result && result.confidence >= NEURAL_MIN_CONFIDENCE) {
+          const steer: TempoWorkerIn = { type: "neural", bpm: result.bpm };
+          tempo.postMessage(steer);
+        }
+      }
+    };
+    const init: NeuralWorkerIn = {
+      type: "init",
+      sampleRate: worklet.context.sampleRate,
+      audioPort: audio.port2,
+      base: new URL("/", window.location.href).href,
+    };
+    neural.postMessage(init, [audio.port2]);
+    worklet.port.postMessage({ audioPort: audio.port1 }, [audio.port1]);
+    return neural;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Runs the tracker in a Web Worker fed straight from the audio worklet. If a
  * worker cannot start, falls back to analysing on the page.
@@ -83,11 +128,18 @@ function createTempoAnalysis(
     const init: TempoWorkerIn = { type: "init", fps, range, port: channel.port2 };
     worker.postMessage(init, [channel.port2]);
     worklet.port.postMessage({ port: channel.port1 }, [channel.port1]);
+    const neural = startNeural(worklet, worker);
     return {
       setRange: (next) => worker.postMessage({ type: "range", range: next }),
-      reset: () => worker.postMessage({ type: "reset" }),
+      reset: () => {
+        worker.postMessage({ type: "reset" });
+        neural?.postMessage({ type: "reset" } satisfies NeuralWorkerIn);
+      },
       hint: (bpm) => worker.postMessage({ type: "hint", bpm }),
-      stop: () => worker.terminate(),
+      stop: () => {
+        worker.terminate();
+        neural?.terminate();
+      },
     };
   } catch {
     const tracker = new LiveTempoTracker(fps);

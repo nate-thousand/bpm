@@ -9,6 +9,7 @@ export type TempoWorkerIn =
   | { type: "init"; fps: number; range: TempoRange | null; port: MessagePort }
   | { type: "range"; range: TempoRange | null }
   | { type: "hint"; bpm: number | null }
+  | { type: "neural"; bpm: number | null }
   | { type: "reset" };
 
 export type TempoWorkerOut = {
@@ -46,6 +47,8 @@ addEventListener("message", (event: MessageEvent<TempoWorkerIn>) => {
   } else if (message.type === "hint") {
     tracker?.setHint(message.bpm);
     analyze();
+  } else if (message.type === "neural") {
+    tracker?.setNeural(message.bpm);
   } else if (message.type === "reset") {
     tracker?.reset();
     analyze();

@@ -19,6 +19,13 @@ import {
   TEMPO_TUNING,
 } from "../app/tempo-engine.ts";
 import { phoneInRoom } from "./room.mjs";
+import {
+  LogMelStream,
+  NEURAL_FPS,
+  NEURAL_MELS,
+  Resampler,
+  tempoFromBeatLogits,
+} from "../app/neural-beats.ts";
 import { SAMPLE_RATE, SYNTH_CASES } from "./synth.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -52,7 +59,34 @@ function rangeFor(truth) {
   return [[70, 140], [90, 180]].find(([lo, hi]) => truth >= lo && truth < hi) ?? null;
 }
 
-function track(samples, range = null) {
+// --neural: also run the Beat This! model every 2 s, as the app does.
+const useNeural = args.includes("--neural");
+let neuralSession = null;
+let ort = null;
+if (useNeural) {
+  ort = await import("../node_modules/onnxruntime-web/dist/ort.node.min.mjs");
+  ort.env.wasm.numThreads = 1;
+  neuralSession = await ort.InferenceSession.create(
+    here("../public/models/beat-this-small.onnx"),
+  );
+}
+const NEURAL_EVERY = 2;
+const NEURAL_START = 4;
+const NEURAL_WINDOW = Math.round(NEURAL_FPS * 10);
+
+async function neuralTempo(mel) {
+  const frames = mel.length;
+  const output = await neuralSession.run({
+    [neuralSession.inputNames[0]]: new ort.Tensor(
+      "float32",
+      mel.latest(frames),
+      [1, frames, NEURAL_MELS],
+    ),
+  });
+  return tempoFromBeatLogits(output.beat.data);
+}
+
+async function track(samples, range = null) {
   const fps = SAMPLE_RATE / ONSET_HOP;
   const detector = process.env.BENCH_DETECTOR
     ? JSON.parse(process.env.BENCH_DETECTOR)
@@ -67,7 +101,20 @@ function track(samples, range = null) {
   const every = Math.round(fps * ANALYSIS_SECONDS);
   const timeline = [];
   let frames = 0;
+  const resampler = useNeural ? new Resampler(SAMPLE_RATE) : null;
+  const mel = useNeural ? new LogMelStream(NEURAL_WINDOW) : null;
+  const block = 2048;
   for (let i = 0; i < samples.length; i += 1) {
+    if (useNeural && i % block === 0) {
+      mel.push(resampler.process(samples.subarray(i, i + block)));
+      const t = i / SAMPLE_RATE;
+      const due = Math.floor((t - NEURAL_START) / NEURAL_EVERY);
+      const prevDue = Math.floor((t - block / SAMPLE_RATE - NEURAL_START) / NEURAL_EVERY);
+      if (t >= NEURAL_START && due !== prevDue) {
+        const tempo = await neuralTempo(mel);
+        if (tempo && tempo.confidence >= 0.6) tracker.setNeural(tempo.bpm);
+      }
+    }
     const result = push(samples[i]);
     if (!result) continue;
     tracker.push(result[0], result[1], process.env.BENCH_NO_BANDS ? undefined : result.slice(2));
@@ -150,7 +197,7 @@ function decodeClip(path, start, seconds) {
   );
 }
 
-function runCase({ id, group, truth, accept, from, clips }) {
+async function runCase({ id, group, truth, accept, from, clips }) {
   const runs = [];
   for (const [clipIndex, audio] of clips.entries()) {
     for (const condition of ["clean", "room"]) {
@@ -162,8 +209,17 @@ function runCase({ id, group, truth, accept, from, clips }) {
         clip: clipIndex,
         condition,
         truth,
-        ...score(track(samples, rangeFor(accept[0])), { truth, accept, from }),
+        ...score(await track(samples, rangeFor(accept[0])), { truth, accept, from }),
       });
+    }
+  }
+  if (process.env.BENCH_SHOW_WRONG) {
+    for (const run of runs) {
+      if (run.wrongLock) {
+        process.stderr.write(
+          `\n  wrong lock ${run.id} clip ${run.clip} ${run.condition}: ${run.finalExact} for ${run.truth}\n`,
+        );
+      }
     }
   }
   return runs;
@@ -223,14 +279,14 @@ const started = Date.now();
 if (suite === "all" || suite === "synth") {
   for (const item of SYNTH_CASES) {
     allRuns.push(
-      ...runCase({
+      ...(await runCase({
         id: item.id,
         group: "synth",
         truth: item.truth,
         accept: [item.truth],
         from: item.changeAt ?? 0,
         clips: [item.audio()],
-      }),
+      })),
     );
   }
 }
@@ -245,14 +301,14 @@ if ((suite === "all" || suite === "local") && existsSync(MANIFEST)) {
         decodeClip(entry.path, Math.max(0, entry.duration * position - CLIP_SECONDS / 2), CLIP_SECONDS),
       ).filter((clip) => clip.length > SAMPLE_RATE * 10);
       allRuns.push(
-        ...runCase({
+        ...(await runCase({
           id: entry.id,
           group: entry.genre || "local",
           truth: entry.truth,
           accept: entry.accept ?? [entry.truth],
           from: 0,
           clips,
-        }),
+        })),
       );
       localCount += 1;
     } catch (error) {
