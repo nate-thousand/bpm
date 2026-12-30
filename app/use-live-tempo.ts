@@ -13,14 +13,15 @@ import {
   ONSET_HOP,
   type TempoReading,
 } from "./tempo-engine";
+import { FAST_FFT, SLOW_FFT, SpectrumMeter } from "./spectrum";
+import { SpectrumCanvas } from "./spectrum-canvas";
 import { TapTempo } from "./tap-tempo";
 
-export const EQ_BAR_COUNT = 24;
 /** Taps, and the largest likely error, for taps to steer the mic reading. */
 const HINT_TAPS = 4;
 const HINT_MAX_ERROR = 0.05;
-const EQ_MIN_HZ = 40;
-const EQ_MAX_HZ = 14000;
+/** With reduced motion on, the spectrum moves this often instead. */
+const CALM_FRAME_MS = 400;
 const ANALYSIS_MS = 500;
 const PREFERENCE_KEY = "tapbpm.listen";
 
@@ -35,11 +36,7 @@ export type ListenStatus =
 type Session = {
   context: AudioContext;
   stream: MediaStream;
-  analyser: AnalyserNode;
   analysis: TempoAnalysis;
-  bins: Uint8Array<ArrayBuffer>;
-  bands: Array<[number, number]>;
-  levels: Float32Array;
   raf: number;
   timer: number;
 };
@@ -192,23 +189,9 @@ function writeRange(index: number) {
   }
 }
 
-function buildBands(sampleRate: number, binCount: number) {
-  const hzPerBin = sampleRate / 2 / binCount;
-  const bands: Array<[number, number]> = [];
-  for (let i = 0; i < EQ_BAR_COUNT; i += 1) {
-    const lowHz = EQ_MIN_HZ * (EQ_MAX_HZ / EQ_MIN_HZ) ** (i / EQ_BAR_COUNT);
-    const highHz =
-      EQ_MIN_HZ * (EQ_MAX_HZ / EQ_MIN_HZ) ** ((i + 1) / EQ_BAR_COUNT);
-    const start = Math.max(1, Math.floor(lowHz / hzPerBin));
-    const end = Math.max(start + 1, Math.ceil(highHz / hzPerBin));
-    bands.push([start, Math.min(end, binCount)]);
-  }
-  return bands;
-}
-
 /**
  * Listens through the microphone, estimates the tempo of whatever is playing,
- * fires `onBeat` on the song's beats, and drives the EQ bars directly
+ * fires `onBeat` on the song's beats, and draws the spectrum directly
  * (no React renders per frame).
  */
 export function useLiveTempo({
@@ -216,7 +199,7 @@ export function useLiveTempo({
 }: {
   onBeat: (periodMs: number) => void;
 }) {
-  const eqBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const canvasRef = useRef<SpectrumCanvas | null>(null);
   const [status, setStatus] = useState<ListenStatus>("off");
   const [reading, setReading] = useState<TempoReading | null>(null);
   const [needsGesture, setNeedsGesture] = useState(false);
@@ -235,18 +218,15 @@ export function useLiveTempo({
     onBeatRef.current = onBeat;
   }, [onBeat]);
 
-  const clearBars = useCallback(() => {
-    for (const bar of eqBarRefs.current) {
-      if (bar) bar.style.transform = "";
-    }
+  const attachSpectrum = useCallback((node: HTMLCanvasElement | null) => {
+    if (!node) return;
+    const canvas = new SpectrumCanvas(node);
+    canvasRef.current = canvas;
+    return () => {
+      canvas.destroy();
+      canvasRef.current = null;
+    };
   }, []);
-
-  const eqBarRef = useCallback(
-    (index: number) => (node: HTMLSpanElement | null) => {
-      eqBarRefs.current[index] = node;
-    },
-    [],
-  );
 
   const teardown = useCallback(() => {
     const session = sessionRef.current;
@@ -268,8 +248,7 @@ export function useLiveTempo({
     setReading(null);
     setNeedsGesture(false);
     setStatus("off");
-    clearBars();
-  }, [clearBars, teardown]);
+  }, [teardown]);
 
   const start = useCallback(async () => {
     const generation = ++generationRef.current;
@@ -346,24 +325,27 @@ export function useLiveTempo({
     });
     const sink = context.createGain();
     sink.gain.value = 0;
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.5;
-    analyser.minDecibels = -90;
-    analyser.maxDecibels = -20;
+    const listenAt = (fftSize: number) => {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = fftSize;
+      // The meter does its own smoothing, by time rather than by frame.
+      analyser.smoothingTimeConstant = 0;
+      source.connect(analyser);
+      return {
+        analyser,
+        decibels: new Float32Array(analyser.frequencyBinCount),
+      };
+    };
+    const fast = listenAt(FAST_FFT);
+    const slow = listenAt(SLOW_FFT);
     source.connect(worklet);
-    source.connect(analyser);
     worklet.connect(sink);
     sink.connect(context.destination);
 
     const session: Session = {
       context,
       stream,
-      analyser,
       analysis: null as unknown as TempoAnalysis,
-      bins: new Uint8Array(analyser.frequencyBinCount),
-      bands: buildBands(context.sampleRate, analyser.frequencyBinCount),
-      levels: new Float32Array(EQ_BAR_COUNT),
       raf: 0,
       timer: 0,
     };
@@ -404,28 +386,26 @@ export function useLiveTempo({
       onReading,
     );
 
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let meter: SpectrumMeter | null = null;
+    let drawnAt = performance.now();
+    const drawSpectrum = (now: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas || (calm.matches && now - drawnAt < CALM_FRAME_MS)) return;
+      if (meter?.count !== canvas.bars) {
+        meter = new SpectrumMeter(canvas.bars, context.sampleRate);
+      }
+      fast.analyser.getFloatFrequencyData(fast.decibels);
+      slow.analyser.getFloatFrequencyData(slow.decibels);
+      meter.update(fast.decibels, slow.decibels, now - drawnAt);
+      canvas.draw(meter, !calm.matches);
+      drawnAt = now;
+    };
+
     const frame = () => {
       session.raf = requestAnimationFrame(frame);
       const now = performance.now();
-
-      analyser.getByteFrequencyData(session.bins);
-      const bars = eqBarRefs.current;
-      for (let i = 0; i < EQ_BAR_COUNT; i += 1) {
-        const [startBin, endBin] = session.bands[i];
-        let peak = 0;
-        for (let bin = startBin; bin < endBin; bin += 1) {
-          if (session.bins[bin] > peak) peak = session.bins[bin];
-        }
-        const target = (peak / 255) ** 1.35;
-        const level = session.levels[i];
-        // Fast attack, slower release, like a hardware meter.
-        session.levels[i] =
-          target > level ? level + (target - level) * 0.6 : level * 0.88;
-        const bar = bars[i];
-        if (bar) {
-          bar.style.transform = `scaleY(${(0.08 + session.levels[i] * 0.92).toFixed(3)})`;
-        }
-      }
+      drawSpectrum(now);
 
       const current = readingRef.current;
       const periodMs = periodRef.current;
@@ -441,7 +421,10 @@ export function useLiveTempo({
         if (beatTime !== null) {
           lastFiredRef.current = beatTime;
           // A late frame (tab just woke up) skips the beat instead of flashing off-grid.
-          if (now - beatTime < 80) onBeatRef.current(periodMs);
+          if (now - beatTime < 80) {
+            if (current.locked && !calm.matches) meter?.beat();
+            onBeatRef.current(periodMs);
+          }
         }
       }
     };
@@ -546,7 +529,7 @@ export function useLiveTempo({
     reading,
     needsGesture,
     listening: status === "listening" || status === "starting",
-    eqBarRef,
+    attachSpectrum,
     toggle,
     stop,
     resume,

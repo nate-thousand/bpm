@@ -15,7 +15,8 @@ import {
 } from "@/components/canvasui/Ripple";
 import { MicIcon, MoonIcon, ResetIcon, SunIcon } from "./icons";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
-import { EQ_BAR_COUNT, useLiveTempo } from "./use-live-tempo";
+import { SPECTRUM_MARKS, spectrumPosition } from "./spectrum";
+import { useLiveTempo } from "./use-live-tempo";
 
 const DOT_COUNT = 8;
 const TOUCH_FEEDBACK_COUNT = 3;
@@ -346,7 +347,7 @@ export default function Home() {
     [playTapFeedback],
   );
 
-  const live = useLiveTempo({ onBeat: handleLiveBeat });
+  const { attachSpectrum, ...live } = useLiveTempo({ onBeat: handleLiveBeat });
   // Tap mode stays fully usable until the mic is actually live, since a
   // permission prompt can sit unanswered.
   const listening = live.status === "listening";
@@ -800,7 +801,7 @@ export default function Home() {
   );
 
   return (
-    <main id="main" className="reader">
+    <main id="main" className={`reader ${listening ? "is-listening" : ""}`}>
       <Ripple
         ref={rippleRef}
         className="ripple-shell"
@@ -882,21 +883,6 @@ export default function Home() {
               </span>
             </div>
           </div>
-
-          {listening && (
-            <section
-              className="live-eq"
-              aria-hidden="true"
-            >
-              {Array.from({ length: EQ_BAR_COUNT }, (_, index) => (
-                <span
-                  ref={live.eqBarRef(index)}
-                  key={index}
-                  className="live-eq-bar"
-                />
-              ))}
-            </section>
-          )}
 
           {!listening &&
             (screenState === "first" || screenState === "live") && (
@@ -987,6 +973,19 @@ export default function Home() {
           </div>
         </div>
       </Ripple>
+      {/* Outside the ripple, which would otherwise redraw with every frame. */}
+      {listening && (
+        <div className="spectrum" aria-hidden="true">
+          <canvas ref={attachSpectrum} className="spectrum-canvas" />
+          <div className="spectrum-marks">
+            {SPECTRUM_MARKS.map(({ hz, label }) => (
+              <span key={hz} style={{ left: `${spectrumPosition(hz) * 100}%` }}>
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

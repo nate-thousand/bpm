@@ -213,7 +213,7 @@ export function createRipple(
         sourceCtx!.reset();
         // The background belongs to a parent the drawing leaves out. Without
         // it, see-through areas turn black.
-        const surface = content.closest<HTMLElement>(".phone") ?? content;
+        const surface = content.closest<HTMLElement>(".reader") ?? content;
         sourceCtx!.fillStyle = getComputedStyle(surface).backgroundColor;
         sourceCtx!.fillRect(0, 0, source.width, source.height);
         sourceCtx!.drawElementImage!(content, 0, 0);
@@ -345,7 +345,7 @@ export function createRipple(
 
     capturePromise = (async () => {
       try {
-        const surface = content.closest<HTMLElement>(".phone") ?? content;
+        const surface = content.closest<HTMLElement>(".reader") ?? content;
         const canvas = await domToCanvas(content, {
           width: Math.max(1, Math.round(content.clientWidth)),
           height: Math.max(1, Math.round(content.clientHeight)),

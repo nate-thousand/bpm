@@ -4,8 +4,8 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 
 ## Status
 
-- **Now:** Phases 1 and 2 are done (2026-12-29): the name, design system and new tap math.
-- **Next:** Phase 3, the large spectrum in mic mode.
+- **Now:** Phases 1 to 3 are done (2026-12-29): the name, design system, new tap math and large spectrum.
+- **Next:** Phase 4, the phone check, then Nate picks how it ships.
 - **Blocked:** nothing.
 - **Last reviewed:** 2026-12-29
 
@@ -92,7 +92,18 @@ The stricter lock costs a few taps at fast tempos. With the same 20 ms taps it l
 - At 90, 128 and 174, fewer than 1% of first locks are 2 BPM or more off with taps 20 ms out, and the lock comes within about 20 taps.
 - Tests cover a missed tap, a double tap, a stray tap, a tempo change and a restart after a pause.
 
-## Phase 3: Large spectrum in mic mode
+## Phase 3: Large spectrum in mic mode (done 2026-12-29)
+
+The levels are worked out in `app/spectrum.ts` (6 tests) and drawn by `app/spectrum-canvas.ts`.
+
+- Test tones at 60, 250, 1k, 4k and 12k light the right bars.
+- 60 frames a second on the Mac with a real track playing, no frame over 25 ms (headless Chrome 159, 1280x800).
+- The tempo benchmark (`node bench/run.mjs --range`) gives the same numbers as before.
+- 12 real tracks fill the bars evenly from low to high, clean and through the simulated phone mic, so no tone correction was needed.
+
+Fixed on the way: since Phase 1, light mode was black in Chrome versions that draw the ripple natively. The ripple looked for the page background on a class Phase 1 had renamed. Check visual changes in real Chrome, not only the app's browser pane.
+
+The original plan:
 
 **Layout.** In mic mode the record gives way to the spectrum. The BPM number and lock state sit above it. The spectrum runs the full width and takes about 45% of the screen height. The buttons stay at the bottom. Tapping anywhere, spectrum included, still steers the reading. Tap mode keeps the record.
 

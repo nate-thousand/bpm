@@ -44,6 +44,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  /* Keeps its canvas, which can cover the page, below the spectrum. */
+  isolation: isolate;
 }
 
 .tap-stage {
@@ -252,27 +254,63 @@ body {
   background: var(--bg);
 }
 
-.live-eq {
-  position: absolute;
-  top: calc(var(--focus-line) + var(--bpm-height) + var(--timing-gap));
-  left: 50%;
-  width: var(--record-size);
-  height: clamp(28px, calc(var(--record-size) * 0.16), 48px);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transform: translateX(-50%);
-  pointer-events: none;
+/* Mic mode: the spectrum takes the record's place, with the number above it. */
+.is-listening {
+  --spectrum-height: 45dvh;
+  --spectrum-side: var(--space-16);
+  --spectrum-bottom: calc(
+    max(env(safe-area-inset-bottom), min(6dvh, var(--space-48))) +
+      var(--space-80)
+  );
+  --spectrum-marks: var(--space-24);
+  --spectrum-top: calc(
+    var(--spectrum-bottom) + var(--spectrum-marks) + var(--spectrum-height) +
+      var(--content-gap)
+  );
 }
 
-.live-eq-bar {
-  flex: none;
-  width: clamp(3px, calc(var(--record-size) * 0.012), 4px);
-  height: 100%;
-  background: var(--chart-main);
-  transform: scaleY(0.08);
-  transform-origin: center;
-  will-change: transform;
+.is-listening .record,
+.is-listening .feedback-flash { display: none; }
+
+.is-listening .reading {
+  top: auto;
+  bottom: var(--spectrum-top);
+}
+
+.is-listening .reader-title {
+  top: auto;
+  bottom: calc(var(--spectrum-top) + var(--bpm-height) + var(--content-gap));
+}
+
+/* Taps pass through to the stage underneath. */
+.spectrum {
+  position: absolute;
+  right: var(--spectrum-side);
+  bottom: var(--spectrum-bottom);
+  left: var(--spectrum-side);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.spectrum-canvas {
+  display: block;
+  width: 100%;
+  height: var(--spectrum-height);
+  color: var(--chart-main);
+}
+
+.spectrum-marks {
+  position: relative;
+  height: var(--spectrum-marks);
+  color: var(--text-3);
+  font-size: var(--type-12);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--spectrum-marks);
+}
+
+.spectrum-marks span {
+  position: absolute;
+  transform: translateX(-50%);
 }
 
 .controls {
@@ -311,6 +349,14 @@ body {
     left: auto;
     flex-direction: column;
     transform: none;
+  }
+
+  /* Room for the column of buttons on the right. */
+  .is-listening { --spectrum-bottom: max(env(safe-area-inset-bottom), var(--space-8)); }
+
+  .spectrum {
+    right: calc(max(env(safe-area-inset-right), var(--space-12)) + var(--space-80) + var(--space-24));
+    left: max(env(safe-area-inset-left), var(--spectrum-side));
   }
 }
 
