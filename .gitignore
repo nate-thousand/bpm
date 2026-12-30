@@ -44,3 +44,6 @@ next-env.d.ts
 
 # benchmark: local manifest and results name files on this machine
 /bench/local/
+
+# TypeScript build cache
+*.tsbuildinfo

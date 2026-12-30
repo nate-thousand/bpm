@@ -122,7 +122,8 @@ body {
 .screen-start .record,
 .screen-result .record { border-width: var(--ring-heavy); }
 
-.screen-taps .record { border-width: var(--ring-thin); }
+/* The ring fills in as the tapped tempo settles. */
+.screen-live .record-measuring { border-width: var(--ring-thin); }
 
 .spindle {
   width: var(--spindle-size);
@@ -189,7 +190,8 @@ body {
   white-space: nowrap;
 }
 
-.bpm-unknown { color: var(--text-3); }
+/* A first guess stays grey until enough taps back it up. */
+.bpm-value.is-guess { color: var(--text-3); }
 
 .bpm-meta {
   width: 100%;

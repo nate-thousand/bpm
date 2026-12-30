@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -15,13 +14,16 @@ import {
   type RippleHandle,
 } from "@/components/canvasui/Ripple";
 import { MicIcon, MoonIcon, ResetIcon, SunIcon } from "./icons";
+import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
 import { EQ_BAR_COUNT, useLiveTempo } from "./use-live-tempo";
 
 const DOT_COUNT = 8;
 const TOUCH_FEEDBACK_COUNT = 3;
+/** Taps before a reading is more than a first guess. */
+const SETTLING_TAPS = 5;
 
 type ReadingState = "ready" | "measuring" | "stabilizing" | "locked";
-type ScreenState = "start" | "first" | "taps" | "taps2" | "live" | "result";
+type ScreenState = "start" | "first" | "live" | "result";
 type ModeWindow = Window & {
   /** Set by the design system's mode.js. */
   designMode?: { set: (mode: "light" | "dark") => void };
@@ -52,8 +54,14 @@ type WakeLockSentinel = {
   ) => void;
 };
 
-function mean(values: number[]) {
-  return values.reduce((total, value) => total + value, 0) / values.length;
+/**
+ * When the finger landed or the key went down, not when React got to it.
+ * Falls back to now if a browser reports the event time on another clock.
+ */
+function eventTime(event: Event) {
+  const now = performance.now();
+  const age = now - event.timeStamp;
+  return age >= 0 && age < 1000 ? event.timeStamp : now;
 }
 
 function getTempoMotionProfile(intervalMs: number | null): TempoMotionProfile {
@@ -77,10 +85,9 @@ function getTempoMotionProfile(intervalMs: number | null): TempoMotionProfile {
 }
 
 export default function Home() {
-  const [taps, setTaps] = useState<number[]>([]);
+  const [tapTempo] = useState(() => new TapTempo());
+  const [tapReading, setTapReading] = useState(EMPTY_TAP_READING);
   const [pulse, setPulse] = useState(0);
-  const [bpmRevealed, setBpmRevealed] = useState(false);
-  const lastTap = useRef(0);
   const rippleRef = useRef<RippleHandle>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const recordRef = useRef<HTMLDivElement>(null);
@@ -99,72 +106,38 @@ export default function Home() {
   const previousScreenRef = useRef<ScreenState>("start");
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
-  const intervals = useMemo(
-    () => taps.slice(1).map((tap, index) => tap - taps[index]),
-    [taps],
-  );
-
-  const bpm = useMemo(() => {
-    if (!intervals.length) return null;
-    const recent = intervals.slice(-6);
-    const raw = Math.round(60000 / mean(recent));
-    return Math.max(30, Math.min(240, raw));
-  }, [intervals]);
-
-  const consistency = useMemo(() => {
-    if (intervals.length < 3) return 0;
-    const recent = intervals.slice(-6);
-    const average = mean(recent);
-    const averageDeviation = mean(
-      recent.map((interval) => Math.abs(interval - average)),
-    );
-    return Math.max(0, 1 - averageDeviation / average);
-  }, [intervals]);
-
+  const isTapLocked = tapReading.locked;
   const readingState: ReadingState =
-    taps.length === 0
+    tapReading.taps === 0
       ? "ready"
-      : taps.length < 3
-        ? "measuring"
-        : taps.length < 6 || consistency < 0.93
-          ? "stabilizing"
-          : "locked";
-
-  const isTapLocked = readingState === "locked";
-  const showLiveBpm = bpmRevealed || isTapLocked;
+      : isTapLocked
+        ? "locked"
+        : tapReading.taps < SETTLING_TAPS
+          ? "measuring"
+          : "stabilizing";
 
   const tapScreenState: ScreenState =
-    taps.length === 0
+    tapReading.taps === 0
       ? "start"
-      : taps.length === 1
+      : tapReading.bpm === null
         ? "first"
         : isTapLocked
           ? "result"
-          : showLiveBpm
-            ? "live"
-            : taps.length >= 4
-              ? "taps2"
-              : "taps";
+          : "live";
 
   const tapDisplayText =
-    tapScreenState === "start" || tapScreenState === "first"
+    tapReading.bpm === null
       ? "BPM"
-      : tapScreenState === "taps"
-        ? "1XX"
-        : tapScreenState === "taps2"
-          ? "12X"
-          : String(bpm ?? "BPM");
+      : tapReading.precise
+        ? tapReading.bpm.toFixed(1)
+        : String(Math.round(tapReading.bpm));
 
-  const tapStatusMeta =
-    tapScreenState === "start"
-      ? "TAP"
-      : isTapLocked
-        ? "BPM LOCKED"
-        : tapScreenState === "live"
-          ? readingState === "measuring"
-            ? "MEASURING"
-            : "STABILIZING"
-          : "\u00a0";
+  const tapStatusMeta = {
+    ready: "TAP",
+    measuring: tapReading.bpm === null ? "KEEP TAPPING" : "MEASURING",
+    stabilizing: "STABILIZING",
+    locked: "BPM LOCKED",
+  }[readingState];
 
   const playTapFeedback = useCallback((
     input?: TapFeedbackInput,
@@ -429,37 +402,21 @@ export default function Home() {
   }, []);
 
   const registerTap = useCallback(
-    (input?: TapFeedbackInput) => {
-      const now = performance.now();
-      const currentInterval =
-        lastTap.current > 0 ? now - lastTap.current : null;
-      const shouldRestart = currentInterval !== null && currentInterval > 2500;
-
-      if (currentInterval === null || shouldRestart) {
-        tempoIntervalRef.current = null;
-      } else {
-        tempoIntervalRef.current =
-          tempoIntervalRef.current === null
-            ? currentInterval
-            : tempoIntervalRef.current * 0.58 + currentInterval * 0.42;
-      }
+    (time: number, input?: TapFeedbackInput) => {
+      const reading = tapTempo.tap(time);
+      const isFirst = reading.taps === 1;
+      tempoIntervalRef.current = reading.bpm ? 60000 / reading.bpm : null;
 
       if (!input) {
         playKeyboardRipple();
       }
       playTapFeedback(input, tempoIntervalRef.current);
-      if (shouldRestart) {
-        setBpmRevealed(false);
-      } else if (isTapLocked) {
-        setBpmRevealed(true);
+      setTapReading(reading);
+      if (reading.result !== "ignored") {
+        setPulse((value) => (isFirst ? 1 : value + 1));
       }
-      setTaps((current) => {
-        return shouldRestart ? [now] : [...current.slice(-7), now];
-      });
-      lastTap.current = now;
-      setPulse((value) => (shouldRestart ? 1 : value + 1));
     },
-    [isTapLocked, playKeyboardRipple, playTapFeedback],
+    [playKeyboardRipple, playTapFeedback, tapTempo],
   );
 
   const handleStagePointerDown = useCallback(
@@ -473,7 +430,7 @@ export default function Home() {
       if (micLive) {
         // The song keeps time now. Steady taps help it settle faster.
         live.resume();
-        live.tapHint(performance.now());
+        live.tapHint(eventTime(event.nativeEvent));
         playTapFeedback(
           {
             clientX: event.clientX,
@@ -490,7 +447,7 @@ export default function Home() {
       ) {
         navigator.vibrate(6);
       }
-      registerTap({
+      registerTap(eventTime(event.nativeEvent), {
         clientX: event.clientX,
         clientY: event.clientY,
         pointerType: event.pointerType,
@@ -513,14 +470,13 @@ export default function Home() {
     gsap.set(tapTargets, {
       clearProps: "transform,opacity,visibility,willChange",
     });
-    setTaps([]);
+    tapTempo.reset();
+    setTapReading(EMPTY_TAP_READING);
     setPulse(0);
-    setBpmRevealed(false);
-    lastTap.current = 0;
     contactIndexRef.current = 0;
     tapDirectionRef.current = 1;
     tempoIntervalRef.current = null;
-  }, []);
+  }, [tapTempo]);
 
   const { resetReading: resetLiveReading } = live;
   const reset = useCallback(() => {
@@ -567,7 +523,7 @@ export default function Home() {
       if (event.code === "Space") {
         if (isInteractive) return;
         event.preventDefault();
-        if (!micLive) registerTap();
+        if (!micLive) registerTap(eventTime(event));
       }
       if (event.code === "Escape") reset();
     };
@@ -914,29 +870,13 @@ export default function Home() {
               <span ref={spindleRef} className="spindle" aria-hidden="true" />
             </div>
             <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
-              <span className="bpm-value">
-                {screenState === "taps" ? (
-                  <>
-                    <span className="bpm-known">1</span>
-                    <span className="bpm-unknown">XX</span>
-                  </>
-                ) : screenState === "taps2" ? (
-                  <>
-                    <span className="bpm-known">12</span>
-                    <span className="bpm-unknown">X</span>
-                  </>
-                ) : (
-                  <span className="bpm-known">{displayText}</span>
-                )}
+              <span
+                className={`bpm-value ${!listening && readingState === "measuring" ? "is-guess" : ""}`}
+              >
+                {displayText}
               </span>
               <span
                 className={`bpm-meta bpm-meta-${screenState}`}
-                aria-hidden={
-                  !listening &&
-                  screenState !== "start" &&
-                  screenState !== "result" &&
-                  screenState !== "live"
-                }
               >
                 {statusMeta}
               </span>
@@ -959,10 +899,7 @@ export default function Home() {
           )}
 
           {!listening &&
-            (screenState === "first" ||
-            screenState === "taps" ||
-            screenState === "taps2" ||
-            screenState === "live") && (
+            (screenState === "first" || screenState === "live") && (
             <section
               ref={timingRef}
               className="timing"

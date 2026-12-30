@@ -13,8 +13,12 @@ import {
   ONSET_HOP,
   type TempoReading,
 } from "./tempo-engine";
+import { TapTempo } from "./tap-tempo";
 
 export const EQ_BAR_COUNT = 24;
+/** Taps, and the largest likely error, for taps to steer the mic reading. */
+const HINT_TAPS = 4;
+const HINT_MAX_ERROR = 0.05;
 const EQ_MIN_HZ = 40;
 const EQ_MAX_HZ = 14000;
 const ANALYSIS_MS = 500;
@@ -465,22 +469,18 @@ export function useLiveTempo({
     setReading(null);
   }, []);
 
-  // Taps while listening: four steady ones become a hint for the tracker.
-  const hintTapsRef = useRef<number[]>([]);
-  const tapHint = useCallback((time: number) => {
-    const taps = hintTapsRef.current;
-    if (taps.length && time - taps[taps.length - 1] > 2000) taps.length = 0;
-    taps.push(time);
-    if (taps.length > 8) taps.shift();
-    if (taps.length < 4) return;
-    const intervals = taps.slice(1).map((tap, index) => tap - taps[index]);
-    const sorted = [...intervals].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
-    // Uneven taps would steer the reading wrong, so they are not sent.
-    if (intervals.some((value) => Math.abs(value / median - 1) > 0.12)) return;
-    const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
-    sessionRef.current?.analysis.hint(60000 / mean);
-  }, []);
+  // Taps while listening: once they agree on a tempo it becomes a hint.
+  const [hintTempo] = useState(() => new TapTempo());
+  const tapHint = useCallback(
+    (time: number) => {
+      const { bpm, error, taps, result } = hintTempo.tap(time);
+      if (bpm === null || taps < HINT_TAPS || result === "ignored") return;
+      // Uneven taps would steer the reading wrong, so they are not sent.
+      if (error > bpm * HINT_MAX_ERROR) return;
+      sessionRef.current?.analysis.hint(bpm);
+    },
+    [hintTempo],
+  );
 
   const cycleRange = useCallback(() => {
     const index = (rangeIndexRef.current + 1) % TEMPO_RANGES.length;

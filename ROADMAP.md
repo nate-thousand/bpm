@@ -4,8 +4,8 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 
 ## Status
 
-- **Now:** Phase 1 is done (2026-12-29): BPM Reader name, Nate's design system, dark and light.
-- **Next:** Phase 2, better tap tuning.
+- **Now:** Phases 1 and 2 are done (2026-12-29): the name, design system and new tap math.
+- **Next:** Phase 3, the large spectrum in mic mode.
 - **Blocked:** nothing.
 - **Last reviewed:** 2026-12-29
 
@@ -39,7 +39,23 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 - Dark and light both work at 375px and on desktop, with every button at least 44px.
 - Tap and mic mode behave as they did before.
 
-## Phase 2: Better tap tuning
+## Phase 2: Better tap tuning (done 2026-12-29)
+
+The math is in `app/tap-tempo.ts`, with 11 tests. `node bench/sim/tap.mjs` runs that code against the old math. With taps about 20 ms off the beat:
+
+- 16 taps: average error 0.2 BPM at 128 (was 1.0) and 0.5 at 174 (was 1.8).
+- One missed tap at 128: 0.4 BPM off (was 18.3).
+- First locks 2 BPM or more off: 0.5% at 128 (was 33%) and 0.5% at 174 (was 62%). The lock comes after about 11 and 17 taps.
+
+Three things the plan missed, found in the simulation and fixed:
+
+- A song only a few BPM away kept the old lock for 30 taps. Now a 6 BPM change releases it after about 4 taps, and a 3 BPM change after about 7.
+- A late first tap blocked the lock.
+- Very ragged tapping could lock on a wrong number, because the bad taps were left out. Wrong locks there are now under 1%.
+
+Limits: a tapper who drifts off the beat still gets a first lock 2 BPM or more off about 4% of the time. Simulated taps only, so real fingers are a Phase 4 check.
+
+The original plan:
 
 **What is wrong today** (from `app/page.tsx`)
 - **The early digits are not real.** The screen shows "1XX" and then "12X" whatever you tap. At 87 BPM it still says "12X". The true number stays hidden until the lock.
