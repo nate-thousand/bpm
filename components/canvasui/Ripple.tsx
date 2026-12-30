@@ -178,6 +178,8 @@ export function supportsHtmlInCanvas(): boolean {
 export function createRipple(
   elements: RippleElements,
   options: RippleOptions = {},
+  /** Called once if the browser refuses to draw the page into the canvas. */
+  onUnsupported: () => void = () => {},
 ): RippleInstance | null {
   const config = { ...DEFAULTS, ...options };
   const { source, content, output } = elements;
@@ -209,10 +211,21 @@ export function createRipple(
     paintable.onpaint = () => {
       try {
         sourceCtx!.reset();
+        // The background belongs to a parent the drawing leaves out. Without
+        // it, see-through areas turn black.
+        const surface = content.closest<HTMLElement>(".phone") ?? content;
+        sourceCtx!.fillStyle = getComputedStyle(surface).backgroundColor;
+        sourceCtx!.fillRect(0, 0, source.width, source.height);
         sourceCtx!.drawElementImage!(content, 0, 0);
         contentDirty = true;
         wake();
-      } catch {}
+      } catch (error) {
+        // The page only shows through this drawing, so a failure means a
+        // blank screen. Hand over to the plain page.
+        paintable.onpaint = null;
+        console.warn("[Ripple] Could not draw the page; ripples are off.", error);
+        onUnsupported();
+      }
     };
   }
 
@@ -286,11 +299,12 @@ export function createRipple(
       Math.max(0.05, content.clientWidth / Math.max(output.clientWidth, 1)),
     );
     if (htmlInCanvas) {
-      const cssWidth = Math.max(1, Math.round(source.clientWidth));
-      const cssHeight = Math.max(1, Math.round(source.clientHeight));
-      if (source.width !== cssWidth || source.height !== cssHeight) {
-        source.width = cssWidth;
-        source.height = cssHeight;
+      // Match the output's pixels, or the page looks soft on sharp screens.
+      const sourceWidth = Math.max(1, Math.round(source.clientWidth * dpr));
+      const sourceHeight = Math.max(1, Math.round(source.clientHeight * dpr));
+      if (source.width !== sourceWidth || source.height !== sourceHeight) {
+        source.width = sourceWidth;
+        source.height = sourceHeight;
       }
       paintable.requestPaint!();
     }
@@ -624,6 +638,7 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
     instanceRef.current = createRipple(
       { source, content, output },
       initialOptions,
+      () => setFailed(true),
     );
     if (native && !instanceRef.current) setFailed(true);
     return () => {
@@ -640,6 +655,9 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
     <div className={className} style={{ position: "relative", ...style }}>
       <canvas
         ref={sourceRef}
+        // Experimental html-in-canvas opt-in: Chrome now wants
+        // content="drawable"; earlier versions used layoutsubtree.
+        content="drawable"
         // @ts-expect-error experimental html-in-canvas attribute
         layoutsubtree="true"
         suppressHydrationWarning
@@ -652,6 +670,8 @@ export const Ripple = forwardRef<RippleHandle, RippleProps>(function Ripple(
         {native ? (
           <div
             ref={contentRef}
+            // The element being drawn has to opt in as well.
+            {...{ drawable: "" }}
             style={{
               position: "relative",
               width: "100%",
