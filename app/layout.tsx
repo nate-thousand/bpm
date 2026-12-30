@@ -4,6 +4,7 @@ import "./design-system/tokens.css";
 import "./design-system/components.css";
 import "./design-system/additions.css";
 import "./globals.css";
+import { RegisterOffline } from "./register-offline";
 
 // Only used where Helvetica Neue is missing, so it is not preloaded.
 const inter = Inter({
@@ -19,7 +20,10 @@ export const metadata: Metadata = {
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
+    apple: "/icons/apple-touch-icon.png",
   },
+  // A black status bar reads in both dark and light mode.
+  appleWebApp: { capable: true, title: "BPM Reader", statusBarStyle: "black" },
 };
 
 export const viewport: Viewport = {
@@ -41,7 +45,10 @@ export default function RootLayout({
         {/* eslint-disable-next-line @next/next/no-sync-scripts */}
         <script src="/mode.js" />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <RegisterOffline />
+      </body>
     </html>
   );
 }
