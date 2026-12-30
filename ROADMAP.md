@@ -136,13 +136,14 @@ The design system has no live spectrum. This is a new part, built from its token
 
 ## Tap animation rebuilt (2026-12-29)
 
-Nate's call: keep a soft ripple. The old one bent the whole page, number included, and only ran in recent Chrome.
+Nate tried two versions and kept the water. The first one, from `bpm-v2`, bent the whole page, number included, and only ran in recent Chrome.
 
-- One hit per tap: the record gives and springs back in 220 ms, and a faint ripple spreads from the finger, behind the record and text.
+- One hit per tap: the record gives and springs back in 220 ms, and a wave spreads from the finger and bends the record like liquid. Text and buttons never bend.
+- `app/water-canvas.ts` draws the record in a shader from its shape, so it needs no copy of the page and runs in Chrome and Safari's engine. The bend is capped, so fast taps do not pile up. `BEND` sets how much it wobbles.
 - The number never moves. The lock gets the one big moment: the ring fills in with a single pulse.
 - In mic mode the low bars carry the beat, so the number no longer pulses.
 - It uses the browser's own animations (`app/tap-motion.ts`). GSAP, the canvas ripple and its screenshot library are gone.
-- The ripple is the one gradient in the app. The design system has none, so this is a deliberate exception.
+- Without WebGL 2 a soft light ripple shows instead. It is the one gradient in the app. The design system has none, so this is a deliberate exception.
 
 ## Phase 4: Phone check and release
 

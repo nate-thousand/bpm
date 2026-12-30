@@ -12,6 +12,7 @@ import { MicIcon, MoonIcon, ResetIcon, SunIcon } from "./icons";
 import { enter, hit, lockPulse, ripple } from "./tap-motion";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
 import { SPECTRUM_MARKS, spectrumPosition } from "./spectrum";
+import { WaterCanvas } from "./water-canvas";
 import { useLiveTempo } from "./use-live-tempo";
 
 const DOT_COUNT = 8;
@@ -53,6 +54,9 @@ export default function Home() {
   const recordRef = useRef<HTMLDivElement>(null);
   const waveRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const nextWaveRef = useRef(0);
+  const spindleRef = useRef<HTMLSpanElement>(null);
+  const waterCanvasRef = useRef<HTMLCanvasElement>(null);
+  const waterRef = useRef<WaterCanvas | null>(null);
   const bpmRef = useRef<HTMLDivElement>(null);
   const timingRef = useRef<HTMLElement>(null);
   const resetRef = useRef<HTMLButtonElement>(null);
@@ -107,6 +111,12 @@ export default function Home() {
       x: box.left + box.width / 2,
       y: box.top + box.height / 2,
     };
+    const water = waterRef.current;
+    if (water?.running) {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      water.ripple(x - bounds.left, y - bounds.top, strength === "lock" ? 1 : 0.8);
+      return;
+    }
     ripple(wave, x - bounds.left, y - bounds.top, strength);
   }, []);
 
@@ -326,6 +336,19 @@ export default function Home() {
   const nextDot = pulse ? (activeDot + 1) % DOT_COUNT : 0;
   const trailLength = Math.min(4, pulse);
 
+  useLayoutEffect(() => {
+    const canvas = waterCanvasRef.current;
+    const record = recordRef.current;
+    const spindle = spindleRef.current;
+    if (!canvas || !record || !spindle) return;
+    const water = WaterCanvas.start(canvas, record, spindle);
+    waterRef.current = water;
+    return () => {
+      water?.destroy();
+      waterRef.current = null;
+    };
+  }, []);
+
   // The number itself never moves, so it can always be read.
   useLayoutEffect(() => {
     const previousScreen = previousScreenRef.current;
@@ -344,6 +367,11 @@ export default function Home() {
       if (resetRef.current) enter(resetRef.current);
     }
   }, [screenState, sendRipple]);
+
+  // After the movement above has started, so the water follows it.
+  useLayoutEffect(() => {
+    waterRef.current?.wake();
+  }, [tapReading, screenState]);
 
   return (
     <main id="main" className={`reader ${listening ? "is-listening" : ""}`}>
@@ -367,13 +395,14 @@ export default function Home() {
               aria-hidden="true"
             />
           ))}
+          <canvas ref={waterCanvasRef} className="water" aria-hidden="true" hidden />
           <h1 className="reader-title">BPM Reader</h1>
           <div className="reading" aria-live="polite">
             <span className={`state sr-only state-${readingState}`}>
               {readingState}
             </span>
             <div ref={recordRef} className={`record record-${readingState}`}>
-              <span className="spindle" aria-hidden="true" />
+              <span ref={spindleRef} className="spindle" aria-hidden="true" />
             </div>
             <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
               <span
