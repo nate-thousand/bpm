@@ -1,16 +1,21 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans } from "next/font/google";
+import { Inter } from "next/font/google";
+import "./design-system/tokens.css";
+import "./design-system/components.css";
+import "./design-system/additions.css";
 import "./globals.css";
 
-const instrumentSans = Instrument_Sans({
-  variable: "--font-instrument-sans",
+// Only used where Helvetica Neue is missing, so it is not preloaded.
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+  preload: false,
 });
 
 export const metadata: Metadata = {
-  title: "Tap BPM",
+  title: "BPM Reader",
   description:
-    "Phone-first tap tempo for DJs — track vinyl BPM on the fly for mixing and gig prep.",
+    "Find the tempo of any song. Tap along, or let the microphone listen.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
@@ -21,7 +26,6 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#212121",
 };
 
 export default function RootLayout({
@@ -30,12 +34,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${instrumentSans.variable} antialiased`}
-      >
-        {children}
-      </body>
+    // mode.js sets data-bs-theme before React starts.
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <head>
+        {/* Runs before the first paint so the page never flashes the wrong mode. */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
+        <script src="/mode.js" />
+      </head>
+      <body>{children}</body>
     </html>
   );
 }

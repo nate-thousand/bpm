@@ -1,67 +1,31 @@
-@import "tailwindcss";
+/* BPM Reader. Loaded after the design system files; uses its tokens only. */
 
 :root {
-  --surface: #212121;
-  --foreground: #e6e6e6;
-  --record-center: rgb(230 230 230 / 3%);
-  --record-halo: rgb(230 230 230 / 3%);
-  --spindle-ring: #e6e6e6;
-  --signal: #e6e6e6;
-  --signal-rgb: 230 230 230;
-  --signal-soft: #e6e6e6;
-  --control-color: #e6e6e6;
-  --control-rgb: 230 230 230;
-  --locked-color: #e6e6e6;
-  --trail-near: #525252;
-  --trail-mid: #454545;
-  --trail-old: #373737;
+  --font-sans: "Helvetica Neue", var(--font-inter), Helvetica, Arial, sans-serif;
 }
 
-* {
-  box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
-}
+* { -webkit-tap-highlight-color: transparent; }
 
 html,
 body {
   width: 100%;
   height: 100%;
-  min-height: 100%;
   overflow: hidden;
-}
-
-body {
-  margin: 0;
-  background: #151515;
-  color: var(--foreground);
-  font-family: var(--font-instrument-sans), Arial, Helvetica, sans-serif;
   overscroll-behavior: none;
 }
 
-.prototype-shell {
-  width: 100%;
-  height: 100svh;
-  height: 100dvh;
-  min-height: 0;
-}
-
-.phone {
-  --golden-focus: 61.8%;
+.reader {
+  --focus-line: 61.8%;
   --record-size: min(74.627vw, 34.325dvh, 300px);
   --ring-heavy: calc(var(--record-size) * 0.32);
   --ring-medium: calc(var(--record-size) * 0.16);
   --ring-thin: calc(var(--record-size) * 0.08);
   --spindle-size: calc(var(--record-size) * 0.2);
   --spindle-border: calc(var(--record-size) * 0.043333);
-  --spindle-halo: calc(var(--record-size) * 0.08);
   --content-gap: calc(var(--record-size) * 0.08);
-  --logo-offset: calc(var(--record-size) * 0.446667);
-  --logo-width: calc(var(--record-size) * 0.666667);
-  --logo-height: calc(var(--record-size) * 0.176667);
-  --meta-line-height: max(14px, calc(var(--record-size) * 0.12));
+  --meta-height: max(var(--type-14), calc(var(--record-size) * 0.12));
   --bpm-height: calc(var(--record-size) * 0.546667);
-  --bpm-value-height: calc(var(--bpm-height) - var(--meta-line-height));
-  --controls-bottom: min(7.666dvh, 67px);
+  --bpm-value-height: calc(var(--bpm-height) - var(--meta-height));
   --timing-gap: calc(var(--record-size) * 0.063333);
   --timing-dot: clamp(6px, calc(var(--record-size) * 0.026667), 8px);
   --timing-trail: clamp(8px, calc(var(--record-size) * 0.04), 12px);
@@ -69,79 +33,11 @@ body {
   --timing-border: clamp(4px, calc(var(--record-size) * 0.02), 6px);
   position: relative;
   width: 100%;
-  height: 100%;
-  min-height: 0;
+  height: 100svh;
+  height: 100dvh;
   overflow: hidden;
-  background: var(--surface);
-  color: var(--foreground);
-}
-
-.phone.theme-white {
-  --surface: #e6e6e6;
-  --foreground: #212121;
-  --record-center: rgb(33 33 33 / 3%);
-  --record-halo: rgb(33 33 33 / 3%);
-  --spindle-ring: #212121;
-  --signal: #212121;
-  --signal-rgb: 33 33 33;
-  --signal-soft: #212121;
-  --control-color: #212121;
-  --control-rgb: 33 33 33;
-  --locked-color: #212121;
-  --trail-near: #b5b5b5;
-  --trail-mid: #c3c3c3;
-  --trail-old: #d0d0d0;
-}
-
-.phone.theme-black {
-  --surface: #212121;
-  --foreground: #e6e6e6;
-  --record-center: rgb(230 230 230 / 3%);
-  --record-halo: rgb(230 230 230 / 3%);
-  --spindle-ring: #e6e6e6;
-  --signal: #e6e6e6;
-  --signal-rgb: 230 230 230;
-  --signal-soft: #e6e6e6;
-  --control-color: #e6e6e6;
-  --control-rgb: 230 230 230;
-  --locked-color: #e6e6e6;
-  --trail-near: #525252;
-  --trail-mid: #454545;
-  --trail-old: #373737;
-}
-
-.phone.theme-orange-dark {
-  --surface: #212121;
-  --foreground: #e6e6e6;
-  --record-center: rgb(255 50 0 / 3%);
-  --record-halo: rgb(255 50 0 / 3%);
-  --spindle-ring: #e6e6e6;
-  --signal: #ff3200;
-  --signal-rgb: 255 50 0;
-  --signal-soft: #e6e6e6;
-  --control-color: #e6e6e6;
-  --control-rgb: 230 230 230;
-  --locked-color: #e6e6e6;
-  --trail-near: #525252;
-  --trail-mid: #454545;
-  --trail-old: #373737;
-}
-
-.phone.theme-orange-light {
-  --surface: #e6e6e6;
-  --foreground: #212121;
-  --record-center: rgb(255 50 0 / 3%);
-  --record-halo: rgb(255 50 0 / 3%);
-  --spindle-ring: #212121;
-  --signal: #ff3200;
-  --signal-rgb: 255 50 0;
-  --signal-soft: #212121;
-  --control-color: #212121;
-  --control-rgb: 33 33 33;
-  --locked-color: #212121;
-  --trail-near: #b5b5b5;
-  --trail-mid: #c3c3c3;
-  --trail-old: #d0d0d0;
+  background: var(--bg);
+  color: var(--text);
 }
 
 .ripple-shell {
@@ -162,16 +58,25 @@ body {
   touch-action: manipulation;
 }
 
-.tap-stage.screen-result,
-.tap-stage.screen-live {
-  cursor: pointer;
+/* The stage fills the screen, so its focus ring sits just inside the edge. */
+.tap-stage:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--space-8) * -1);
 }
 
-.tap-stage:focus { outline: none; }
-
-.tap-stage:focus-visible .record {
-  outline: 2px solid var(--foreground);
-  outline-offset: 4px;
+.reader-title {
+  position: absolute;
+  top: calc(
+    var(--focus-line) - var(--record-size) * 1.3 - var(--content-gap)
+  );
+  left: 0;
+  width: 100%;
+  font-size: var(--type-24);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-snug);
+  line-height: var(--leading-none);
+  text-align: center;
+  pointer-events: none;
 }
 
 .touch-contact {
@@ -180,14 +85,9 @@ body {
   left: 0;
   width: clamp(64px, 20vw, 96px);
   aspect-ratio: 1;
-  border: 2px solid rgb(var(--signal-rgb) / 68%);
+  border: 2px solid var(--text);
   border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgb(var(--signal-rgb) / 34%) 0 10%,
-    rgb(var(--signal-rgb) / 14%) 24%,
-    transparent 66%
-  );
+  background: var(--hairline);
   opacity: 0;
   pointer-events: none;
   transform-origin: center;
@@ -196,9 +96,7 @@ body {
 
 .reading {
   position: absolute;
-  top: calc(
-    var(--golden-focus) - var(--record-size) - var(--content-gap)
-  );
+  top: calc(var(--focus-line) - var(--record-size) - var(--content-gap));
   left: 50%;
   width: var(--record-size);
   display: flex;
@@ -209,22 +107,6 @@ body {
   isolation: isolate;
 }
 
-.brand-logo {
-  position: absolute;
-  top: calc(
-    var(--golden-focus) - var(--record-size) - var(--content-gap) -
-      var(--logo-offset)
-  );
-  left: 50%;
-  width: var(--logo-width);
-  height: var(--logo-height);
-  background: var(--foreground);
-  mask: url("/s9-logo.svg") center / contain no-repeat;
-  -webkit-mask: url("/s9-logo.svg") center / contain no-repeat;
-  pointer-events: none;
-  transform: translateX(-50%);
-}
-
 .record {
   position: relative;
   flex: none;
@@ -232,60 +114,38 @@ body {
   aspect-ratio: 1;
   display: grid;
   place-items: center;
+  border: var(--ring-medium) solid var(--accent);
   border-radius: 50%;
-  background: var(--signal);
   transform-origin: center;
 }
 
-.screen-start .record {
-  border: var(--ring-heavy) solid var(--signal);
-  background: rgb(var(--signal-rgb) / 3%);
-}
+.screen-start .record,
+.screen-result .record { border-width: var(--ring-heavy); }
 
-.screen-first .record,
-.screen-taps2 .record,
-.screen-live .record {
-  border: var(--ring-medium) solid var(--signal);
-  background: var(--record-center);
-}
-
-.screen-taps .record {
-  border: var(--ring-thin) solid var(--signal);
-  background: var(--record-center);
-}
-
-.screen-result .record {
-  border: var(--ring-heavy) solid var(--signal);
-  background: var(--record-center);
-}
+.screen-taps .record { border-width: var(--ring-thin); }
 
 .spindle {
   width: var(--spindle-size);
   aspect-ratio: 1;
-  border: var(--spindle-border) solid var(--spindle-ring);
+  border: var(--spindle-border) solid var(--accent);
   border-radius: 50%;
-  background: var(--record-center);
-  box-shadow: 0 0 0 var(--spindle-halo) var(--record-halo);
   z-index: 1;
 }
 
-.screen-start .spindle {
+.screen-start .spindle,
+.screen-result .spindle {
   border: 0;
-  background: var(--foreground);
-  box-shadow: none;
+  background: var(--accent);
 }
 
 .screen-result .spindle {
   width: clamp(8px, calc(var(--record-size) * 0.046667), 14px);
-  border: 0;
-  background: var(--spindle-ring);
-  box-shadow: none;
 }
 
 .impact-ring {
   position: absolute;
   inset: 0;
-  border: 3px solid var(--signal);
+  border: 3px solid var(--accent);
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
@@ -300,12 +160,7 @@ body {
   width: calc(var(--record-size) * 1.1);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgb(var(--signal-rgb) / 38%) 0 10%,
-    rgb(var(--signal-rgb) / 16%) 28%,
-    transparent 70%
-  );
+  background: var(--hairline);
   opacity: 0;
   pointer-events: none;
   z-index: -1;
@@ -317,8 +172,6 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  color: var(--signal);
   transform-origin: center;
 }
 
@@ -326,48 +179,34 @@ body {
   display: inline-flex;
   height: var(--bpm-value-height);
   justify-content: center;
-  color: var(--signal);
-  font-family: var(--font-instrument-sans), Arial, Helvetica, sans-serif;
-  font-size: min(calc(var(--record-size) * 0.426667), 128px);
-  font-style: normal;
-  font-weight: 400;
-  font-variation-settings: "wdth" 100;
-  letter-spacing: 0.04em;
+  font-size: min(calc(var(--record-size) * 0.466667), var(--type-140));
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tighter);
+  /* Balances the tight tracking after the last digit, so the number centers. */
+  padding-right: calc(var(--tracking-tighter) * -1);
   line-height: var(--bpm-value-height);
   white-space: nowrap;
 }
 
+.bpm-unknown { color: var(--text-3); }
+
 .bpm-meta {
   width: 100%;
-  color: var(--locked-color);
-  font-size: clamp(10px, calc(var(--record-size) * 0.046667), 14px);
-  font-style: normal;
-  font-weight: 400;
-  font-variation-settings: "wdth" 100;
-  letter-spacing: clamp(1.6px, calc(var(--record-size) * 0.010733), 3.22px);
-  line-height: var(--meta-line-height);
+  color: var(--text-3);
+  font-size: var(--type-14);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-caps);
+  line-height: var(--meta-height);
   text-align: center;
   white-space: nowrap;
 }
 
-.bpm-start .bpm-known,
-.bpm-first .bpm-known,
-.bpm-taps .bpm-known,
-.bpm-taps2 .bpm-known,
-.bpm-live .bpm-known,
-.bpm-result .bpm-known { color: var(--foreground); }
-
-.bpm-taps .bpm-unknown,
-.bpm-taps2 .bpm-unknown { color: var(--signal); }
-
-.bpm-meta-live {
-  color: var(--signal);
-  letter-spacing: clamp(1.2px, calc(var(--record-size) * 0.008), 2.4px);
-}
+.bpm-meta-result { color: var(--text); }
 
 .timing {
   position: absolute;
-  top: calc(var(--golden-focus) + var(--bpm-height) + var(--timing-gap));
+  top: calc(var(--focus-line) + var(--bpm-height) + var(--timing-gap));
   right: 0;
   left: 0;
   display: grid;
@@ -387,10 +226,10 @@ body {
   width: var(--timing-dot);
   height: var(--timing-dot);
   border-radius: 50%;
-  background: var(--foreground);
+  background: var(--text);
   transition:
-    background-color 180ms ease,
-    opacity 180ms ease;
+    background-color var(--dur-base) var(--ease),
+    opacity var(--dur-base) var(--ease);
 }
 
 .timing-dot.trail-1,
@@ -399,28 +238,24 @@ body {
   height: var(--timing-trail);
 }
 
-.timing-dot.is-trail {
-  background: var(--trail-near);
-}
+.timing-dot.is-trail { background: var(--border-strong); }
 
-.timing-dot.trail-3 { background: var(--trail-mid); }
-.timing-dot.trail-4 { background: var(--trail-old); }
+.timing-dot.trail-3,
+.timing-dot.trail-4 { background: var(--border); }
 
 .timing-dot.is-tap {
   width: var(--timing-active);
   height: var(--timing-active);
-  border: var(--timing-border) solid var(--signal-soft);
-  background: var(--record-center);
+  border: var(--timing-border) solid var(--text);
+  background: var(--bg);
 }
 
 .live-eq {
-  --eq-height: clamp(28px, calc(var(--record-size) * 0.16), 48px);
-  --eq-bar: clamp(3px, calc(var(--record-size) * 0.012), 4px);
   position: absolute;
-  top: calc(var(--golden-focus) + var(--bpm-height) + var(--timing-gap));
+  top: calc(var(--focus-line) + var(--bpm-height) + var(--timing-gap));
   left: 50%;
   width: var(--record-size);
-  height: var(--eq-height);
+  height: clamp(28px, calc(var(--record-size) * 0.16), 48px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -430,125 +265,49 @@ body {
 
 .live-eq-bar {
   flex: none;
-  width: var(--eq-bar);
+  width: clamp(3px, calc(var(--record-size) * 0.012), 4px);
   height: 100%;
-  border-radius: var(--eq-bar);
-  background: var(--foreground);
-  opacity: 0.72;
+  background: var(--chart-main);
   transform: scaleY(0.08);
   transform-origin: center;
   will-change: transform;
 }
 
-.live-eq.is-locked .live-eq-bar {
-  background: var(--signal);
-  opacity: 1;
-}
-
-.icon-button.range-button {
-  width: auto;
-  min-width: 44px;
-  flex: 0 0 auto;
-  padding: 0 8px;
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-}
-
-.icon-button.range-button.is-on {
-  color: var(--signal);
-}
-
-.icon-button.mic-button.is-on {
-  color: var(--signal);
-}
-
-.icon-button.mic-button.is-on::after {
-  content: "";
+.controls {
   position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--signal);
-  animation: mic-live 1.6s ease-in-out infinite;
-}
-
-@keyframes mic-live {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-.result-controls {
-  position: absolute;
-  bottom: max(
-    env(safe-area-inset-bottom),
-    calc(var(--controls-bottom) - 14px)
-  );
+  bottom: max(env(safe-area-inset-bottom), min(6dvh, var(--space-48)));
   left: 50%;
-  width: auto;
-  height: 44px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
+  gap: var(--space-8);
   transform: translateX(-50%);
-  pointer-events: none;
   z-index: 5;
 }
 
-.result-controls.is-single { justify-content: center; }
+.controls .btn { touch-action: manipulation; }
 
-.icon-button {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--control-color);
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
+.controls .btn-icon {
+  display: grid;
+  place-items: center;
 }
 
-.icon-button svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-  overflow: visible;
-  fill: currentColor;
-  transform-origin: center;
-  transition: transform 90ms ease;
+.range-button {
+  min-width: var(--space-80);
+  font-variant-numeric: tabular-nums;
 }
 
-.icon-button:active svg { transform: scale(0.84); }
+/* The page is dark unless mode.js says light, so one icon always shows. */
+.icon-dark,
+[data-bs-theme="light"] .icon-light { display: none; }
 
-.icon-button:focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: 6px;
-  border-radius: 50%;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .icon-button:hover svg { transform: scale(1.12); }
-}
-
-@media (pointer: coarse) {
-  .tap-stage { cursor: default; }
-}
+[data-bs-theme="light"] .icon-dark { display: block; }
 
 @media (max-height: 500px) {
-  .result-controls {
-    right: max(env(safe-area-inset-right), 12px);
-    bottom: max(env(safe-area-inset-bottom), 8px);
+  .controls {
+    right: max(env(safe-area-inset-right), var(--space-12));
+    bottom: max(env(safe-area-inset-bottom), var(--space-8));
     left: auto;
+    flex-direction: column;
     transform: none;
   }
 }
@@ -557,17 +316,7 @@ body {
   position: absolute;
   width: 1px;
   height: 1px;
-  padding: 0;
-  margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
-  border: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
-  }
 }

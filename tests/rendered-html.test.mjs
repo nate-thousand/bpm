@@ -20,8 +20,9 @@ test("server-renders the BPM product", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /<title>Tap BPM<\/title>/i);
-  assert.match(html, /aria-label="Tap BPM"/i);
+  assert.match(html, /<title>BPM Reader<\/title>/);
+  assert.match(html, /<h1[^>]*>BPM Reader<\/h1>/);
+  assert.doesNotMatch(html, /signal.?9|tap bpm/i);
   assert.match(html, /Tap tempo input/i);
   assert.match(html, /aria-live="polite"/i);
   assert.match(html, />TAP</);
@@ -32,12 +33,13 @@ test("keeps interaction and accessibility behavior in the product source", async
   const [page, layout, css] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../app/design-system/components.css", import.meta.url), "utf8"),
   ]);
 
   assert.match(page, /Tap tempo input/);
   assert.match(page, /aria-live="polite"/);
   assert.match(page, /event\.code === "Space"/);
-  assert.match(layout, /Tap BPM/);
+  assert.match(layout, /BPM Reader/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  assert.doesNotMatch(page, /data-node-id/);
 });

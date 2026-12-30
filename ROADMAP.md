@@ -4,8 +4,8 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 
 ## Status
 
-- **Now:** forked and planned. No app code has changed yet.
-- **Next:** Phase 1, the new name and design system.
+- **Now:** Phase 1 is done (2026-12-29): BPM Reader name, Nate's design system, dark and light.
+- **Next:** Phase 2, better tap tuning.
 - **Blocked:** nothing.
 - **Last reviewed:** 2026-12-29
 
@@ -20,7 +20,9 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 | Mic mode screen | Gets a large live spectrum. |
 | Tempo range, theme and reset buttons | Stay, restyled. |
 
-## Phase 1: Name and design system
+## Phase 1: Name and design system (done 2026-12-29)
+
+`check_code` went from 67 to fix to clean. Checked at 375x812, 812x375 and 1280x800: taps at 120 locked on 120, and a test signal at 174 locked on 174 in mic mode. Not checked on a real phone, which is Phase 4.
 
 **Plan**
 1. Install, run the tests and both builds, and give the fork its own dev port. This is the baseline.
