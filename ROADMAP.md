@@ -5,7 +5,8 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 ## Status
 
 - **Now:** Phases 1 to 3 are done (2026-12-29): the name, design system, new tap math and large spectrum.
-- **Next:** Phase 4, the phone check. Then it replaces the live app (Nate, 2026-12-29).
+- **Released:** it replaces the old app at bpm-ten.vercel.app. Nate chose to go live before the phone check.
+- **Next:** the phone check, on the live app.
 - **Blocked:** nothing.
 - **Last reviewed:** 2026-12-29
 
@@ -149,8 +150,8 @@ Nate tried two versions and kept the water. The first one, from `bpm-v2`, bent t
 
 1. Try it on Nate's phone with real music: tap accuracy, spectrum smoothness, time to lock.
 2. Fix what that shows.
-3. It replaces the live app (Nate, 2026-12-29). The work is on the `bpm-reader` branch in `bpm-v2`, straight on top of `main`, so existing links keep working and there is one app to look after.
-4. Deploy only at Nate's go, then check it live.
+3. It replaces the live app (Nate, 2026-12-29), from `bpm-v2` `main`, so existing links keep working and there is one app to look after. The last version before it is `511cf41`.
+4. Every later deploy still needs Nate's go.
 
 ## Defaults chosen, easy to change
 
@@ -160,6 +161,5 @@ Nate tried two versions and kept the water. The first one, from `bpm-v2`, bent t
 
 ## Rules for this repo
 
-- The `bpm-v2` remote is for pulling fixes. Pushing to it is turned off, because pushing `bpm-v2` deploys production.
-- Pull later `bpm-v2` fixes with `git fetch bpm-v2`.
+- Pushing `main` deploys production. Ask Nate first, every time.
 - Local track lists stay in `bench/local/`, which git ignores.
