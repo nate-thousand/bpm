@@ -2,7 +2,9 @@
 
 Find the tempo of any song. Tap along, or let the microphone listen.
 
-A fork of `bpm-v2`, in progress. The plan is in `ROADMAP.md`.
+**[Open the live app](https://bpm-ten.vercel.app/)**
+
+The plan and what was measured are in `ROADMAP.md`.
 
 ## Run locally
 
@@ -20,4 +22,4 @@ npm test
 
 ## Stack
 
-React · TypeScript · Vinext · Vite · GSAP
+React · TypeScript · Next.js · Vinext · Vite · Web Audio · WebGL 2
