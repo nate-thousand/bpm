@@ -5,7 +5,6 @@ const WIDE_BARS = 96;
 const PHONE_BARS = 48;
 /** Share of each bar's slot left empty. */
 const GAP = 0.28;
-const PEAK_OPACITY = 0.6;
 
 /** Draws the spectrum in the canvas's own text color, which CSS sets. */
 export class SpectrumCanvas {
@@ -33,7 +32,7 @@ export class SpectrumCanvas {
     this.modes.disconnect();
   }
 
-  draw(meter: SpectrumMeter, showPeaks: boolean) {
+  draw(meter: SpectrumMeter) {
     const { context, canvas, scale } = this;
     if (!context) return;
     const { width, height } = canvas;
@@ -48,13 +47,7 @@ export class SpectrumCanvas {
       const barWidth = Math.max(1, Math.round((i + 1) * slot) - x - gap);
       // A bar never quite vanishes, so silence still shows a base line.
       const barHeight = Math.max(line, Math.round(meter.levels[i] * reach));
-      context.globalAlpha = 1;
       context.fillRect(x, height - barHeight, barWidth, barHeight);
-      if (!showPeaks) continue;
-      const peak = Math.round(meter.peaks[i] * reach);
-      if (peak <= barHeight + line) continue;
-      context.globalAlpha = PEAK_OPACITY;
-      context.fillRect(x, height - peak - line, barWidth, line);
     }
   }
 

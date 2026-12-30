@@ -11,7 +11,8 @@ import {
   ONSET_HOP,
   type TempoReading,
 } from "./tempo-engine";
-import { FastSpectrum, SPECTRUM_SAMPLES } from "./fast-spectrum";
+import { FastSpectrum } from "./fast-spectrum";
+import { MicSamples } from "./mic-samples";
 import { SpectrumMeter } from "./spectrum";
 import { SpectrumCanvas } from "./spectrum-canvas";
 import { TapTempo } from "./tap-tempo";
@@ -35,6 +36,7 @@ export type ListenStatus =
 type Session = {
   context: AudioContext;
   stream: MediaStream;
+  mic: MicSamples;
   analysis: TempoAnalysis;
   raf: number;
   timer: number;
@@ -221,6 +223,7 @@ export function useLiveTempo() {
     cancelAnimationFrame(session.raf);
     window.clearInterval(session.timer);
     session.analysis.stop();
+    session.mic.stop();
     session.stream.getTracks().forEach((track) => track.stop());
     void session.context.close().catch(() => undefined);
   }, []);
@@ -312,12 +315,7 @@ export function useLiveTempo() {
     });
     const sink = context.createGain();
     sink.gain.value = 0;
-    // Only for its samples: its own spectrum trails the sound.
-    const listener = context.createAnalyser();
-    listener.fftSize = SPECTRUM_SAMPLES;
-    source.connect(listener);
-    const samples = new Float32Array(SPECTRUM_SAMPLES);
-    const spectrum = new FastSpectrum(context.sampleRate);
+    const mic = new MicSamples(source);
     source.connect(worklet);
     worklet.connect(sink);
     sink.connect(context.destination);
@@ -325,6 +323,7 @@ export function useLiveTempo() {
     const session: Session = {
       context,
       stream,
+      mic,
       analysis: null as unknown as TempoAnalysis,
       raf: 0,
       timer: 0,
@@ -352,17 +351,21 @@ export function useLiveTempo() {
     );
 
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let spectrum: FastSpectrum | null = null;
     let meter: SpectrumMeter | null = null;
+    let rate = 0;
     let drawnAt = performance.now();
     const drawSpectrum = (now: number) => {
       const canvas = canvasRef.current;
       if (!canvas || (calm.matches && now - drawnAt < CALM_FRAME_MS)) return;
-      if (meter?.count !== canvas.bars) {
-        meter = new SpectrumMeter(canvas.bars, context.sampleRate);
+      mic.update(now);
+      if (!spectrum || !meter || rate !== mic.sampleRate || meter.count !== canvas.bars) {
+        rate = mic.sampleRate;
+        spectrum = new FastSpectrum(rate);
+        meter = new SpectrumMeter(canvas.bars, rate);
       }
-      listener.getFloatTimeDomainData(samples);
-      meter.update(spectrum.analyse(samples), now - drawnAt);
-      canvas.draw(meter, !calm.matches);
+      meter.update(spectrum.analyse(mic.samples), now - drawnAt);
+      canvas.draw(meter);
       drawnAt = now;
     };
 

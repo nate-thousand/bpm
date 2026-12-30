@@ -106,6 +106,8 @@ Fixed on the way: since Phase 1, light mode was black in Chrome versions that dr
 
 **No more lag (2026-12-29).** The bars trailed the music. The browser's analyser weighs the middle of its window most, so a kick took about 44 ms to reach 90% of its height, plus the wait for the next frame. `app/fast-spectrum.ts` now does the analysis with windows that peak on the newest sound: about 10 ms for the lows and 4 ms for the rest. Bars jump straight up with no smoothing. The beat lift (step 5 below) is gone, because it followed a predicted beat and could land late.
 
+**Less lag again (2026-12-30).** Chrome's Web Audio holds mic sound for another 10 to 15 ms, so `app/mic-samples.ts` reads the mic's own chunks where the browser allows it (Chrome; Safari still uses Web Audio). In a full browser run a low bar starts 21 ms after the sound, against 33 ms through Web Audio. The peak lines are gone and bars fall about twice as fast, because anything that lingers looks late. That replaces step 3 below.
+
 The original plan:
 
 **Layout.** In mic mode the record gives way to the spectrum. The BPM number and lock state sit above it. The spectrum runs the full width and takes about 45% of the screen height. The buttons stay at the bottom. Tapping anywhere, spectrum included, still steers the reading. Tap mode keeps the record.

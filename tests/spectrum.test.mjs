@@ -76,17 +76,17 @@ test("quiet and loud music fill the display alike, silence does not", () => {
   assert.equal(Math.max(...silent.levels), 0);
 });
 
-test("bars fall slowly and peaks hold, at any frame rate", () => {
+test("bars drop with the sound, at any frame rate", () => {
   const after = [60, 120].map((fps) => {
     const meter = new SpectrumMeter(48, RATE);
     settle(meter, hear(tone(1000)));
     const bar = tallest(meter);
     const quiet = hear(() => 0);
-    for (let i = 0; i < fps * 0.3; i += 1) meter.update(quiet, 1000 / fps);
-    return [meter.levels[bar], meter.peaks[bar]];
+    for (let i = 0; i < fps * 0.1; i += 1) meter.update(quiet, 1000 / fps);
+    return meter.levels[bar];
   });
-  assert.ok(Math.abs(after[0][0] - after[1][0]) < 0.02);
-  assert.ok(after[0][0] < 0.3 && after[0][1] > 0.85, String(after));
+  assert.ok(Math.abs(after[0] - after[1]) < 0.02);
+  assert.ok(after[0] < 0.2, String(after));
 });
 
 test("a new sound is on screen within one frame", () => {

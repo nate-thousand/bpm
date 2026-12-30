@@ -26,10 +26,8 @@ const QUIET_DB = -60;
 const HEADROOM_DB = 3;
 /** How fast the auto level comes back up in quiet parts, in dB per second. */
 const LEVEL_DOWN = 4;
-const FALL_MS = 110;
-const PEAK_HOLD_MS = 450;
-/** Peak lines drop at this share of the height per second, per second. */
-const PEAK_GRAVITY = 2.4;
+/** Short, because a bar that lingers after its sound looks late. */
+const FALL_MS = 50;
 
 const OCTAVES = Math.log2(SPECTRUM_MAX_HZ / SPECTRUM_MIN_HZ);
 
@@ -66,20 +64,13 @@ export class SpectrumMeter {
   readonly count: number;
   /** Bar heights, 0 to 1. */
   readonly levels: Float32Array;
-  /** Peak line heights, 0 to 1. */
-  readonly peaks: Float32Array;
   private readonly bars: Bar[];
-  private readonly held: Float32Array;
-  private readonly falling: Float32Array;
   private top = QUIET_DB;
 
   constructor(count: number, sampleRate: number) {
     this.count = count;
     this.bars = layoutBars(count, sampleRate);
     this.levels = new Float32Array(count);
-    this.peaks = new Float32Array(count);
-    this.held = new Float32Array(count);
-    this.falling = new Float32Array(count);
   }
 
   /** Takes the power from each window, and the time since the last call. */
@@ -98,24 +89,7 @@ export class SpectrumMeter {
     for (let i = 0; i < this.count; i += 1) {
       const target = Math.max(0, (heard[i] - bottom) / RANGE_DB);
       this.levels[i] = Math.max(target, this.levels[i] * fall);
-      this.movePeak(i, ms);
     }
-  }
-
-  private movePeak(i: number, ms: number) {
-    if (this.levels[i] >= this.peaks[i]) {
-      this.peaks[i] = this.levels[i];
-      this.held[i] = 0;
-      this.falling[i] = 0;
-      return;
-    }
-    this.held[i] += ms;
-    if (this.held[i] < PEAK_HOLD_MS) return;
-    this.falling[i] += (PEAK_GRAVITY * ms) / 1000;
-    this.peaks[i] = Math.max(
-      this.levels[i],
-      this.peaks[i] - (this.falling[i] * ms) / 1000,
-    );
   }
 
   /** Power between a bar's edges, in dB, with part bins counted in part. */
