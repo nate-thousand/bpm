@@ -5,15 +5,14 @@ import type { TempoWorkerIn, TempoWorkerOut } from "./tempo-worker";
 import type { NeuralWorkerIn, NeuralWorkerOut } from "./neural-worker";
 import {
   buildOnsetWorkletSource,
-  dueBeat,
   LiveTempoTracker,
   TEMPO_RANGES,
   type TempoRange,
-  nudgeBeatAnchor,
   ONSET_HOP,
   type TempoReading,
 } from "./tempo-engine";
-import { FAST_FFT, SLOW_FFT, SpectrumMeter } from "./spectrum";
+import { FastSpectrum, SPECTRUM_SAMPLES } from "./fast-spectrum";
+import { SpectrumMeter } from "./spectrum";
 import { SpectrumCanvas } from "./spectrum-canvas";
 import { TapTempo } from "./tap-tempo";
 
@@ -116,7 +115,7 @@ function createTempoAnalysis(
   worklet: AudioWorkletNode,
   fps: number,
   range: TempoRange | null,
-  onReading: (reading: TempoReading, periodMs: number | null) => void,
+  onReading: (reading: TempoReading) => void,
 ): TempoAnalysis {
   try {
     const worker = new Worker(new URL("./tempo-worker.ts", import.meta.url), {
@@ -124,7 +123,7 @@ function createTempoAnalysis(
     });
     const channel = new MessageChannel();
     worker.onmessage = (event: MessageEvent<TempoWorkerOut>) => {
-      onReading(event.data.reading, event.data.periodMs);
+      onReading(event.data.reading);
     };
     const init: TempoWorkerIn = { type: "init", fps, range, port: channel.port2 };
     worker.postMessage(init, [channel.port2]);
@@ -148,7 +147,7 @@ function createTempoAnalysis(
     worklet.port.onmessage = (event: MessageEvent<number[]>) => {
       tracker.push(event.data[0], event.data[1], event.data.slice(2));
     };
-    const report = () => onReading(tracker.analyze(), tracker.periodMs);
+    const report = () => onReading(tracker.analyze());
     const timer = window.setInterval(report, ANALYSIS_MS);
     return {
       setRange: (next) => {
@@ -191,8 +190,7 @@ function writeRange(index: number) {
 
 /**
  * Listens through the microphone, estimates the tempo of whatever is playing,
- * and draws the spectrum directly, with a lift on the song's beats
- * (no React renders per frame).
+ * and draws the spectrum directly (no React renders per frame).
  */
 export function useLiveTempo() {
   const canvasRef = useRef<SpectrumCanvas | null>(null);
@@ -202,9 +200,6 @@ export function useLiveTempo() {
   const sessionRef = useRef<Session | null>(null);
   const generationRef = useRef(0);
   const readingRef = useRef<TempoReading | null>(null);
-  const beatAnchorRef = useRef<number | null>(null);
-  const lastFiredRef = useRef(0);
-  const periodRef = useRef<number | null>(null);
   // Index into TEMPO_RANGES, remembered between visits like a mixer setting.
   const [rangeIndex, setRangeIndex] = useState(0);
   const rangeIndexRef = useRef(0);
@@ -235,7 +230,6 @@ export function useLiveTempo() {
     teardown();
     writePreference(false);
     readingRef.current = null;
-    beatAnchorRef.current = null;
     setReading(null);
     setNeedsGesture(false);
     setStatus("off");
@@ -263,7 +257,9 @@ export function useLiveTempo() {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
-        },
+          // Ask the device for its smallest buffer.
+          latency: { ideal: 0 },
+        } as MediaTrackConstraints,
       });
     } catch (error) {
       if (generation !== generationRef.current) return;
@@ -316,19 +312,12 @@ export function useLiveTempo() {
     });
     const sink = context.createGain();
     sink.gain.value = 0;
-    const listenAt = (fftSize: number) => {
-      const analyser = context.createAnalyser();
-      analyser.fftSize = fftSize;
-      // The meter does its own smoothing, by time rather than by frame.
-      analyser.smoothingTimeConstant = 0;
-      source.connect(analyser);
-      return {
-        analyser,
-        decibels: new Float32Array(analyser.frequencyBinCount),
-      };
-    };
-    const fast = listenAt(FAST_FFT);
-    const slow = listenAt(SLOW_FFT);
+    // Only for its samples: its own spectrum trails the sound.
+    const listener = context.createAnalyser();
+    listener.fftSize = SPECTRUM_SAMPLES;
+    source.connect(listener);
+    const samples = new Float32Array(SPECTRUM_SAMPLES);
+    const spectrum = new FastSpectrum(context.sampleRate);
     source.connect(worklet);
     worklet.connect(sink);
     sink.connect(context.destination);
@@ -341,24 +330,9 @@ export function useLiveTempo() {
       timer: 0,
     };
     sessionRef.current = session;
-    beatAnchorRef.current = null;
-    lastFiredRef.current = 0;
-    periodRef.current = null;
 
-    const onReading = (next: TempoReading, periodMs: number | null) => {
+    const onReading = (next: TempoReading) => {
       if (sessionRef.current !== session) return;
-      periodRef.current = periodMs;
-      const now = performance.now();
-      if (next.lastBeatAgoMs !== null && periodMs) {
-        beatAnchorRef.current = nudgeBeatAnchor(
-          beatAnchorRef.current,
-          now - next.lastBeatAgoMs,
-          periodMs,
-        );
-      } else if (!next.hasSignal) {
-        beatAnchorRef.current = null;
-      }
-
       const previous = readingRef.current;
       readingRef.current = next;
       if (
@@ -386,37 +360,15 @@ export function useLiveTempo() {
       if (meter?.count !== canvas.bars) {
         meter = new SpectrumMeter(canvas.bars, context.sampleRate);
       }
-      fast.analyser.getFloatFrequencyData(fast.decibels);
-      slow.analyser.getFloatFrequencyData(slow.decibels);
-      meter.update(fast.decibels, slow.decibels, now - drawnAt);
+      listener.getFloatTimeDomainData(samples);
+      meter.update(spectrum.analyse(samples), now - drawnAt);
       canvas.draw(meter, !calm.matches);
       drawnAt = now;
     };
 
     const frame = () => {
       session.raf = requestAnimationFrame(frame);
-      const now = performance.now();
-      drawSpectrum(now);
-
-      const current = readingRef.current;
-      const periodMs = periodRef.current;
-      const anchor = beatAnchorRef.current;
-      if (
-        current?.hasSignal &&
-        current.bpm !== null &&
-        current.confidence >= 0.08 &&
-        periodMs &&
-        anchor !== null
-      ) {
-        const beatTime = dueBeat(now, anchor, periodMs, lastFiredRef.current);
-        if (beatTime !== null) {
-          lastFiredRef.current = beatTime;
-          // A late frame (tab just woke up) skips the beat instead of flashing off-grid.
-          if (now - beatTime < 80) {
-            if (current.locked && !calm.matches) meter?.beat();
-          }
-        }
-      }
+      drawSpectrum(performance.now());
     };
     session.raf = requestAnimationFrame(frame);
 
@@ -438,7 +390,6 @@ export function useLiveTempo() {
   const resetReading = useCallback(() => {
     sessionRef.current?.analysis.reset();
     readingRef.current = null;
-    beatAnchorRef.current = null;
     setReading(null);
   }, []);
 
@@ -462,7 +413,6 @@ export function useLiveTempo() {
     writeRange(index);
     const session = sessionRef.current;
     if (!session) return;
-    lastFiredRef.current = 0;
     session.analysis.setRange(TEMPO_RANGES[index].range);
   }, []);
 

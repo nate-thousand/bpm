@@ -15,7 +15,6 @@ export type TempoWorkerIn =
 export type TempoWorkerOut = {
   type: "reading";
   reading: ReturnType<LiveTempoTracker["analyze"]>;
-  periodMs: number | null;
 };
 
 const ANALYSIS_MS = 500;
@@ -27,7 +26,6 @@ function analyze() {
   const message: TempoWorkerOut = {
     type: "reading",
     reading,
-    periodMs: tracker.periodMs,
   };
   postMessage(message);
 }

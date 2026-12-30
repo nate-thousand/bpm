@@ -104,6 +104,8 @@ The levels are worked out in `app/spectrum.ts` (6 tests) and drawn by `app/spect
 
 Fixed on the way: since Phase 1, light mode was black in Chrome versions that draw the ripple natively. The ripple looked for the page background on a class Phase 1 had renamed. Check visual changes in real Chrome, not only the app's browser pane.
 
+**No more lag (2026-12-29).** The bars trailed the music. The browser's analyser weighs the middle of its window most, so a kick took about 44 ms to reach 90% of its height, plus the wait for the next frame. `app/fast-spectrum.ts` now does the analysis with windows that peak on the newest sound: about 10 ms for the lows and 4 ms for the rest. Bars jump straight up with no smoothing. The beat lift (step 5 below) is gone, because it followed a predicted beat and could land late.
+
 The original plan:
 
 **Layout.** In mic mode the record gives way to the spectrum. The BPM number and lock state sit above it. The spectrum runs the full width and takes about 45% of the screen height. The buttons stay at the bottom. Tapping anywhere, spectrum included, still steers the reading. Tap mode keeps the record.

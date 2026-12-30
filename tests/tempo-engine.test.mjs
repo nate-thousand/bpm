@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createOnsetDetector,
-  dueBeat,
   LiveTempoTracker,
-  nudgeBeatAnchor,
   ONSET_HOP,
 } from "../app/tempo-engine.ts";
 
@@ -116,30 +114,6 @@ test("reports no signal on silence and moves to a new song", () => {
   both.set(second, first.length);
   const { reading } = runTracker(both);
   assert.equal(reading.bpm, 132);
-});
-
-test("fires each beat once at 60 fps and keeps the grid through nudges", () => {
-  const period = 60000 / 124;
-  let anchor = nudgeBeatAnchor(null, 1000, period);
-  let lastFired = 0;
-  const fired = [];
-  for (let now = 1000; now < 11000; now += 1000 / 60) {
-    // Analysis every 500ms reports the beat a few ms off, like the real thing.
-    if (Math.round(now) % 500 < 17) {
-      const jitter = ((Math.round(now) * 7919) % 21) - 10;
-      anchor = nudgeBeatAnchor(anchor, 1000 + jitter, period);
-    }
-    const beat = dueBeat(now, anchor, period, lastFired);
-    if (beat !== null) {
-      lastFired = beat;
-      if (now - beat < 80) fired.push(now);
-    }
-  }
-  const gaps = fired.slice(1).map((time, index) => time - fired[index]);
-  assert.ok(fired.length >= 20, `fired ${fired.length}`);
-  for (const gap of gaps) {
-    assert.ok(Math.abs(gap - period) < 30, `gap ${gap.toFixed(1)}ms`);
-  }
 });
 
 test("tempo ranges fold half and double time like a DJ mixer", async () => {

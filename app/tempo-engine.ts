@@ -238,7 +238,6 @@ export class LiveTempoTracker {
   private history: number[] = [];
   private lastConfidence = 0;
   private margins: number[] = [];
-  private lastPeriodFrames: number | null = null;
   private range: TempoRange | null = null;
   private hint: number | null = null;
   private hintUntil = 0;
@@ -344,7 +343,6 @@ export class LiveTempoTracker {
     this.history = [];
     this.margins = [];
     this.lastConfidence = 0;
-    this.lastPeriodFrames = null;
     this.hint = null;
     this.fromTaps = false;
     this.neural = null;
@@ -780,7 +778,6 @@ export class LiveTempoTracker {
     let lastBeatAgoMs: number | null = null;
     if (this.current !== null && hasSignal) {
       const periodFrames = (this.fps * 60) / this.current;
-      this.lastPeriodFrames = periodFrames;
       lastBeatAgoMs = (this.beatPhase(periodFrames) / this.fps) * 1000;
     }
 
@@ -793,39 +790,6 @@ export class LiveTempoTracker {
       lastBeatAgoMs,
     };
   }
-
-  get periodMs() {
-    return this.lastPeriodFrames === null
-      ? null
-      : (this.lastPeriodFrames / this.fps) * 1000;
-  }
-}
-
-/**
- * Moves a beat anchor halfway toward a newly measured beat time, wrapping the
- * difference to the nearest beat so the grid never jumps a whole period.
- */
-export function nudgeBeatAnchor(
-  anchor: number | null,
-  measured: number,
-  periodMs: number,
-) {
-  if (anchor === null) return measured;
-  let delta = (measured - anchor) % periodMs;
-  if (delta > periodMs / 2) delta -= periodMs;
-  if (delta < -periodMs / 2) delta += periodMs;
-  return anchor + delta * 0.5;
-}
-
-/** The latest grid beat at or before `now`, if it has not fired yet. */
-export function dueBeat(
-  now: number,
-  anchor: number,
-  periodMs: number,
-  lastFired: number,
-) {
-  const beatTime = anchor + Math.floor((now - anchor) / periodMs) * periodMs;
-  return beatTime - lastFired > periodMs * 0.5 ? beatTime : null;
 }
 
 /**
