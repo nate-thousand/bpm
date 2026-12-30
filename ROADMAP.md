@@ -134,6 +134,16 @@ The design system has no live spectrum. This is a new part, built from its token
 - It holds 60 frames a second on the Mac, and the phone result is measured in Phase 4.
 - The tempo benchmark gives the same accuracy as before the change.
 
+## Tap animation rebuilt (2026-12-29)
+
+Nate's call: keep a soft ripple. The old one bent the whole page, number included, and only ran in recent Chrome.
+
+- One hit per tap: the record gives and springs back in 220 ms, and a faint ripple spreads from the finger, behind the record and text.
+- The number never moves. The lock gets the one big moment: the ring fills in with a single pulse.
+- In mic mode the low bars carry the beat, so the number no longer pulses.
+- It uses the browser's own animations (`app/tap-motion.ts`). GSAP, the canvas ripple and its screenshot library are gone.
+- The ripple is the one gradient in the app. The design system has none, so this is a deliberate exception.
+
 ## Phase 4: Phone check and release
 
 1. Try it on Nate's phone with real music: tap accuracy, spectrum smoothness, time to lock.

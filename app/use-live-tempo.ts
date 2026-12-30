@@ -191,21 +191,16 @@ function writeRange(index: number) {
 
 /**
  * Listens through the microphone, estimates the tempo of whatever is playing,
- * fires `onBeat` on the song's beats, and draws the spectrum directly
+ * and draws the spectrum directly, with a lift on the song's beats
  * (no React renders per frame).
  */
-export function useLiveTempo({
-  onBeat,
-}: {
-  onBeat: (periodMs: number) => void;
-}) {
+export function useLiveTempo() {
   const canvasRef = useRef<SpectrumCanvas | null>(null);
   const [status, setStatus] = useState<ListenStatus>("off");
   const [reading, setReading] = useState<TempoReading | null>(null);
   const [needsGesture, setNeedsGesture] = useState(false);
   const sessionRef = useRef<Session | null>(null);
   const generationRef = useRef(0);
-  const onBeatRef = useRef(onBeat);
   const readingRef = useRef<TempoReading | null>(null);
   const beatAnchorRef = useRef<number | null>(null);
   const lastFiredRef = useRef(0);
@@ -213,10 +208,6 @@ export function useLiveTempo({
   // Index into TEMPO_RANGES, remembered between visits like a mixer setting.
   const [rangeIndex, setRangeIndex] = useState(0);
   const rangeIndexRef = useRef(0);
-
-  useEffect(() => {
-    onBeatRef.current = onBeat;
-  }, [onBeat]);
 
   const attachSpectrum = useCallback((node: HTMLCanvasElement | null) => {
     if (!node) return;
@@ -423,7 +414,6 @@ export function useLiveTempo({
           // A late frame (tab just woke up) skips the beat instead of flashing off-grid.
           if (now - beatTime < 80) {
             if (current.locked && !calm.matches) meter?.beat();
-            onBeatRef.current(periodMs);
           }
         }
       }

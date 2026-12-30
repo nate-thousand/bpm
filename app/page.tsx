@@ -8,18 +8,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { gsap } from "gsap";
-import {
-  Ripple,
-  type RippleHandle,
-} from "@/components/canvasui/Ripple";
 import { MicIcon, MoonIcon, ResetIcon, SunIcon } from "./icons";
+import { enter, hit, lockPulse, ripple } from "./tap-motion";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
 import { SPECTRUM_MARKS, spectrumPosition } from "./spectrum";
 import { useLiveTempo } from "./use-live-tempo";
 
 const DOT_COUNT = 8;
-const TOUCH_FEEDBACK_COUNT = 3;
+/** Ripples that can be on screen at once. */
+const RIPPLE_COUNT = 4;
 /** Taps before a reading is more than a first guess. */
 const SETTLING_TAPS = 5;
 
@@ -29,24 +26,7 @@ type ModeWindow = Window & {
   /** Set by the design system's mode.js. */
   designMode?: { set: (mode: "light" | "dark") => void };
 };
-type TapFeedbackInput = {
-  clientX: number;
-  clientY: number;
-  pointerType: string;
-};
-type TempoMotionProfile = {
-  durationScale: number;
-  spaciousness: number;
-  contactScaleTouch: number;
-  contactScalePointer: number;
-  recordScaleTouch: number;
-  recordScalePointer: number;
-  ringScaleTouch: number;
-  ringScalePointer: number;
-  flashScaleTouch: number;
-  flashScalePointer: number;
-  ringStagger: number;
-};
+type Point = { x: number; y: number };
 type WakeLockSentinel = {
   release: () => Promise<void>;
   addEventListener: (
@@ -65,45 +45,17 @@ function eventTime(event: Event) {
   return age >= 0 && age < 1000 ? event.timeStamp : now;
 }
 
-function getTempoMotionProfile(intervalMs: number | null): TempoMotionProfile {
-  const effectiveInterval = intervalMs ?? 650;
-  const clampedInterval = Math.min(1200, Math.max(250, effectiveInterval));
-  const spaciousness = (clampedInterval - 250) / 950;
-
-  return {
-    durationScale: 0.78 + spaciousness * 0.42,
-    spaciousness,
-    contactScaleTouch: 1.52 + spaciousness * 0.44,
-    contactScalePointer: 1.36 + spaciousness * 0.34,
-    recordScaleTouch: 0.85 - spaciousness * 0.05,
-    recordScalePointer: 0.89 - spaciousness * 0.04,
-    ringScaleTouch: 1.5 + spaciousness * 0.4,
-    ringScalePointer: 1.42 + spaciousness * 0.3,
-    flashScaleTouch: 1.5 + spaciousness * 0.38,
-    flashScalePointer: 1.4 + spaciousness * 0.28,
-    ringStagger: 0.026 + spaciousness * 0.036,
-  };
-}
-
 export default function Home() {
   const [tapTempo] = useState(() => new TapTempo());
   const [tapReading, setTapReading] = useState(EMPTY_TAP_READING);
   const [pulse, setPulse] = useState(0);
-  const rippleRef = useRef<RippleHandle>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const recordRef = useRef<HTMLDivElement>(null);
-  const spindleRef = useRef<HTMLSpanElement>(null);
-  const flashRef = useRef<HTMLSpanElement>(null);
-  const ringRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  const contactRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  const contactIndexRef = useRef(0);
-  const tapDirectionRef = useRef(1);
-  const tempoIntervalRef = useRef<number | null>(null);
+  const waveRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const nextWaveRef = useRef(0);
   const bpmRef = useRef<HTMLDivElement>(null);
   const timingRef = useRef<HTMLElement>(null);
-  const timingDotRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const resetRef = useRef<HTMLButtonElement>(null);
-  const tapTimelineRef = useRef<gsap.core.Timeline | null>(null);
   const previousScreenRef = useRef<ScreenState>("start");
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
@@ -140,214 +92,33 @@ export default function Home() {
     locked: "BPM LOCKED",
   }[readingState];
 
-  const playTapFeedback = useCallback((
-    input?: TapFeedbackInput,
-    tempoInterval: number | null = null,
-  ) => {
+  const sendRipple = useCallback((from?: Point, strength?: "tap" | "lock") => {
+    const wave = waveRefs.current[nextWaveRef.current % RIPPLE_COUNT];
     const stage = stageRef.current;
+    if (!wave || !stage) return;
+    nextWaveRef.current += 1;
+    // With no finger to start from, it starts at the record, or at the number
+    // in mic mode, where the record is hidden.
     const record = recordRef.current;
-    const spindle = spindleRef.current;
-    const flash = flashRef.current;
-    const rings = ringRefs.current.filter(
-      (ring): ring is HTMLSpanElement => Boolean(ring),
-    );
-    const targets = [record, spindle, flash, ...rings].filter(
-      (target): target is HTMLElement => Boolean(target),
-    );
-
-    if (!record || !targets.length) return;
-
-    tapTimelineRef.current?.kill();
-    gsap.killTweensOf(targets);
-    gsap.set(targets, {
-      clearProps: "transform,opacity,visibility,willChange",
-    });
-
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    if (reduceMotion) {
-      gsap.fromTo(
-        record,
-        { opacity: 0.72 },
-        {
-          opacity: 1,
-          duration: 0.08,
-          overwrite: true,
-          onComplete: () => gsap.set(record, { clearProps: "opacity" }),
-        },
-      );
-      return;
-    }
-
-    const motion = getTempoMotionProfile(tempoInterval);
-    const tempoTime = (seconds: number) => seconds * motion.durationScale;
-
-    if (input && stage) {
-      const contact =
-        contactRefs.current[
-          contactIndexRef.current % TOUCH_FEEDBACK_COUNT
-        ];
-      contactIndexRef.current += 1;
-
-      if (contact) {
-        const stageBounds = stage.getBoundingClientRect();
-        gsap.killTweensOf(contact);
-        gsap.set(contact, {
-          x: input.clientX - stageBounds.left,
-          y: input.clientY - stageBounds.top,
-          xPercent: -50,
-          yPercent: -50,
-          scale: 0.12,
-          autoAlpha: 0.72,
-          willChange: "transform, opacity",
-        });
-        gsap.to(contact, {
-          scale:
-            input.pointerType === "touch"
-              ? motion.contactScaleTouch
-              : motion.contactScalePointer,
-          autoAlpha: 0,
-          duration: tempoTime(0.46),
-          ease: "power3.out",
-          force3D: true,
-          overwrite: true,
-          onComplete: () =>
-            gsap.set(contact, {
-              clearProps:
-                "transform,opacity,visibility,willChange",
-            }),
-        });
-      }
-    }
-
-    gsap.set(targets, { willChange: "transform, opacity" });
-
-    const isTouch = input?.pointerType === "touch";
-    const direction = tapDirectionRef.current;
-    tapDirectionRef.current *= -1;
-    const timeline = gsap.timeline({
-      defaults: { overwrite: "auto", force3D: true },
-      onComplete: () => {
-        gsap.set(targets, {
-          clearProps: "transform,opacity,visibility,willChange",
-        });
-        tapTimelineRef.current = null;
-      },
-    });
-
-    timeline
-      .fromTo(
-        record,
-        {
-          scale: isTouch
-            ? motion.recordScaleTouch
-            : motion.recordScalePointer,
-        },
-        {
-          scale: 1.035 + motion.spaciousness * 0.03,
-          duration: tempoTime(0.105),
-          ease: "power4.out",
-        },
-        0,
-      )
-      .to(
-        record,
-        {
-          scale: 0.982,
-          duration: tempoTime(0.075),
-          ease: "power2.inOut",
-        },
-        tempoTime(0.105),
-      )
-      .to(
-        record,
-        {
-          scale: 1,
-          duration: tempoTime(0.2),
-          ease: "elastic.out(1, 0.48)",
-        },
-        tempoTime(0.18),
-      )
-      .fromTo(
-        spindle,
-        {
-          scale: isTouch
-            ? 0.34 - motion.spaciousness * 0.08
-            : 0.44 - motion.spaciousness * 0.08,
-          rotation: direction * (14 + motion.spaciousness * 10),
-        },
-        {
-          scale: 1.14 + motion.spaciousness * 0.08,
-          rotation: direction * (-3 - motion.spaciousness * 3),
-          duration: tempoTime(0.13),
-          ease: "power4.out",
-        },
-        tempoTime(0.006),
-      )
-      .to(
-        spindle,
-        {
-          scale: 1,
-          rotation: 0,
-          duration: tempoTime(0.24),
-          ease: "elastic.out(1, 0.42)",
-        },
-        tempoTime(0.136),
-      )
-      .fromTo(
-        rings,
-        {
-          scale: isTouch
-            ? 0.6 - motion.spaciousness * 0.1
-            : 0.68 - motion.spaciousness * 0.08,
-          autoAlpha: 0.96,
-        },
-        {
-          scale: isTouch
-            ? motion.ringScaleTouch
-            : motion.ringScalePointer,
-          autoAlpha: 0,
-          duration: tempoTime(0.58),
-          stagger: motion.ringStagger,
-          ease: "power3.out",
-        },
-        0,
-      )
-      .fromTo(
-        flash,
-        {
-          scale: isTouch
-            ? 0.44 - motion.spaciousness * 0.08
-            : 0.52 - motion.spaciousness * 0.06,
-          autoAlpha: isTouch
-            ? 0.48 + motion.spaciousness * 0.08
-            : 0.36 + motion.spaciousness * 0.06,
-        },
-        {
-          scale: isTouch
-            ? motion.flashScaleTouch
-            : motion.flashScalePointer,
-          autoAlpha: 0,
-          duration: tempoTime(0.52),
-          ease: "power3.out",
-        },
-        0,
-      );
-
-    tapTimelineRef.current = timeline;
+    const center = (record?.offsetParent ? record : bpmRef.current) ?? stage;
+    const bounds = stage.getBoundingClientRect();
+    const box = center.getBoundingClientRect();
+    const { x, y } = from ?? {
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
+    };
+    ripple(wave, x - bounds.left, y - bounds.top, strength);
   }, []);
 
-  const handleLiveBeat = useCallback(
-    (periodMs: number) => {
-      tempoIntervalRef.current = periodMs;
-      playTapFeedback(undefined, periodMs);
-      setPulse((value) => value + 1);
+  const playTap = useCallback(
+    (from?: Point) => {
+      if (recordRef.current) hit(recordRef.current);
+      sendRipple(from);
     },
-    [playTapFeedback],
+    [sendRipple],
   );
 
-  const { attachSpectrum, ...live } = useLiveTempo({ onBeat: handleLiveBeat });
+  const { attachSpectrum, ...live } = useLiveTempo();
   // Tap mode stays fully usable until the mic is actually live, since a
   // permission prompt can sit unanswered.
   const listening = live.status === "listening";
@@ -393,31 +164,16 @@ export default function Home() {
       ? micNotice
       : tapStatusMeta;
 
-  const playKeyboardRipple = useCallback(() => {
-    const stage = stageRef.current;
-    const ripple = rippleRef.current;
-    if (!stage || !ripple) return;
-
-    const bounds = stage.getBoundingClientRect();
-    ripple.splash(bounds.width / 2, bounds.height / 2);
-  }, []);
-
   const registerTap = useCallback(
-    (time: number, input?: TapFeedbackInput) => {
+    (time: number, from?: Point) => {
       const reading = tapTempo.tap(time);
-      const isFirst = reading.taps === 1;
-      tempoIntervalRef.current = reading.bpm ? 60000 / reading.bpm : null;
-
-      if (!input) {
-        playKeyboardRipple();
-      }
-      playTapFeedback(input, tempoIntervalRef.current);
+      playTap(from);
       setTapReading(reading);
       if (reading.result !== "ignored") {
-        setPulse((value) => (isFirst ? 1 : value + 1));
+        setPulse((value) => (reading.taps === 1 ? 1 : value + 1));
       }
     },
-    [playKeyboardRipple, playTapFeedback, tapTempo],
+    [playTap, tapTempo],
   );
 
   const handleStagePointerDown = useCallback(
@@ -428,18 +184,12 @@ export default function Home() {
       if (!event.isPrimary || !isPrimaryMouseButton) return;
 
       event.preventDefault();
+      const from = { x: event.clientX, y: event.clientY };
       if (micLive) {
         // The song keeps time now. Steady taps help it settle faster.
         live.resume();
         live.tapHint(eventTime(event.nativeEvent));
-        playTapFeedback(
-          {
-            clientX: event.clientX,
-            clientY: event.clientY,
-            pointerType: event.pointerType,
-          },
-          tempoIntervalRef.current,
-        );
+        playTap(from);
         return;
       }
       if (
@@ -448,35 +198,15 @@ export default function Home() {
       ) {
         navigator.vibrate(6);
       }
-      registerTap(eventTime(event.nativeEvent), {
-        clientX: event.clientX,
-        clientY: event.clientY,
-        pointerType: event.pointerType,
-      });
+      registerTap(eventTime(event.nativeEvent), from);
     },
-    [micLive, live, playTapFeedback, registerTap],
+    [micLive, live, playTap, registerTap],
   );
 
   const resetTaps = useCallback(() => {
-    tapTimelineRef.current?.kill();
-    tapTimelineRef.current = null;
-    const tapTargets = [
-      recordRef.current,
-      spindleRef.current,
-      flashRef.current,
-      ...ringRefs.current,
-      ...contactRefs.current,
-    ].filter((target): target is HTMLElement => Boolean(target));
-    gsap.killTweensOf(tapTargets);
-    gsap.set(tapTargets, {
-      clearProps: "transform,opacity,visibility,willChange",
-    });
     tapTempo.reset();
     setTapReading(EMPTY_TAP_READING);
     setPulse(0);
-    contactIndexRef.current = 0;
-    tapDirectionRef.current = 1;
-    tempoIntervalRef.current = null;
   }, [tapTempo]);
 
   const { resetReading: resetLiveReading } = live;
@@ -596,226 +326,27 @@ export default function Home() {
   const nextDot = pulse ? (activeDot + 1) % DOT_COUNT : 0;
   const trailLength = Math.min(4, pulse);
 
-  useLayoutEffect(() => {
-    if (!pulse) return;
-
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const currentTap = timingDotRefs.current[activeDot];
-    const nextBeat = timingDotRefs.current[nextDot];
-    const newestTrail =
-      timingDotRefs.current[(activeDot - 1 + DOT_COUNT) % DOT_COUNT];
-    const bpmReading = bpmRef.current;
-    const targets = [currentTap, nextBeat, newestTrail, bpmReading].filter(
-      (target): target is HTMLElement => Boolean(target),
-    );
-
-    if (!targets.length) return;
-
-    if (reduceMotion) {
-      if (currentTap) {
-        gsap.fromTo(
-          currentTap,
-          { opacity: 0.68 },
-          { opacity: 1, duration: 0.08, overwrite: true },
-        );
-      }
-      return;
-    }
-
-    const motion = getTempoMotionProfile(tempoIntervalRef.current);
-    const tempoTime = (seconds: number) => seconds * motion.durationScale;
-
-    gsap.set(targets, { willChange: "transform, opacity" });
-    const timeline = gsap.timeline({
-      defaults: { overwrite: "auto", force3D: true },
-      onComplete: () =>
-        gsap.set(targets, {
-          clearProps: "transform,opacity,visibility,willChange",
-        }),
-    });
-
-    if (currentTap) {
-      timeline.fromTo(
-        currentTap,
-        {
-          scale: 0.24 - motion.spaciousness * 0.16,
-          autoAlpha: 0.42,
-        },
-        {
-          scale: 1.12 + motion.spaciousness * 0.1,
-          autoAlpha: 1,
-          duration: tempoTime(0.13),
-          ease: "back.out(4.4)",
-        },
-        0,
-      );
-      timeline.to(
-        currentTap,
-        {
-          scale: 1,
-          duration: tempoTime(0.14),
-          ease: "power2.out",
-        },
-        tempoTime(0.13),
-      );
-    }
-    if (newestTrail) {
-      timeline.fromTo(
-        newestTrail,
-        {
-          scale: 1.24 + motion.spaciousness * 0.14,
-          autoAlpha: 1,
-        },
-        {
-          scale: 1,
-          autoAlpha: 1,
-          duration: tempoTime(0.24),
-          ease: "power3.out",
-        },
-        0,
-      );
-    }
-    if (nextBeat) {
-      timeline.fromTo(
-        nextBeat,
-        {
-          scale: 0.7 - motion.spaciousness * 0.1,
-          autoAlpha: 0.5,
-        },
-        {
-          scale: 1,
-          autoAlpha: 1,
-          duration: tempoTime(0.3),
-          ease: "back.out(2.4)",
-        },
-        tempoTime(0.07),
-      );
-    }
-    if (bpmReading) {
-      timeline.fromTo(
-        bpmReading,
-        {
-          scale: 0.95 - motion.spaciousness * 0.03,
-          y: 4 + motion.spaciousness * 4,
-          autoAlpha: 0.62,
-        },
-        {
-          scale: 1.025 + motion.spaciousness * 0.015,
-          y: -1 - motion.spaciousness,
-          autoAlpha: 1,
-          duration: tempoTime(0.13),
-          ease: "power4.out",
-        },
-        tempoTime(0.015),
-      );
-      timeline.to(
-        bpmReading,
-        {
-          scale: 1,
-          y: 0,
-          duration: tempoTime(0.17),
-          ease: "power2.out",
-        },
-        tempoTime(0.145),
-      );
-    }
-
-    return () => {
-      timeline.kill();
-      gsap.set(targets, {
-        clearProps: "transform,opacity,visibility,willChange",
-      });
-    };
-  }, [activeDot, nextDot, pulse]);
-
+  // The number itself never moves, so it can always be read.
   useLayoutEffect(() => {
     const previousScreen = previousScreenRef.current;
     previousScreenRef.current = screenState;
     if (previousScreen === screenState) return;
 
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    if (reduceMotion) return;
-
-    const targets =
-      screenState === "start"
-        ? [recordRef.current, bpmRef.current]
-        : screenState === "first"
-          ? [timingRef.current]
-          : screenState === "result"
-            ? [resetRef.current]
-            : screenState === "live"
-              ? [bpmRef.current]
-              : [];
-    const visibleTargets = targets.filter(
-      (target): target is HTMLElement => Boolean(target),
-    );
-    if (!visibleTargets.length) return;
-
-    gsap.set(visibleTargets, { willChange: "transform, opacity" });
-    const timeline = gsap.fromTo(
-      visibleTargets,
-      {
-        scale: screenState === "start" ? 0.86 : 0.96,
-        y: screenState === "start" ? 0 : 8,
-        autoAlpha: 0,
-      },
-      {
-        scale: 1,
-        y: 0,
-        autoAlpha: 1,
-        duration: screenState === "start" ? 0.42 : 0.3,
-        stagger: 0.055,
-        ease: "back.out(2.8)",
-        clearProps: "transform,opacity,visibility,willChange",
-      },
-    );
-
-    return () => {
-      timeline.kill();
-      gsap.set(visibleTargets, {
-        clearProps: "transform,opacity,visibility,willChange",
-      });
-    };
-  }, [screenState]);
-
-  useLayoutEffect(
-    () => () => {
-      tapTimelineRef.current?.kill();
-      const targets = [
-        recordRef.current,
-        spindleRef.current,
-        flashRef.current,
-        ...ringRefs.current,
-        ...contactRefs.current,
-      ].filter((target): target is HTMLElement => Boolean(target));
-      gsap.killTweensOf(targets);
-      gsap.set(targets, {
-        clearProps: "transform,opacity,visibility,willChange",
-      });
-    },
-    [],
-  );
+    if (screenState === "start") {
+      for (const part of [recordRef.current, bpmRef.current]) {
+        if (part) enter(part);
+      }
+    }
+    if (screenState === "first" && timingRef.current) enter(timingRef.current);
+    if (screenState === "result") {
+      if (recordRef.current) lockPulse(recordRef.current);
+      sendRipple(undefined, "lock");
+      if (resetRef.current) enter(resetRef.current);
+    }
+  }, [screenState, sendRipple]);
 
   return (
     <main id="main" className={`reader ${listening ? "is-listening" : ""}`}>
-      <Ripple
-        ref={rippleRef}
-        className="ripple-shell"
-        amplitude={0.5}
-        speed={0.65}
-        wavelength={80}
-        rings={2}
-        decay={1}
-        refraction={100}
-        dispersion={0.5}
-        shine={0.5}
-        interval={0}
-        trigger="click"
-      >
         <div
           ref={stageRef}
           className={`tap-stage screen-${screenState}`}
@@ -826,49 +357,23 @@ export default function Home() {
           onPointerDown={handleStagePointerDown}
           onContextMenu={(event) => event.preventDefault()}
         >
-          {Array.from({ length: TOUCH_FEEDBACK_COUNT }, (_, index) => (
+          {Array.from({ length: RIPPLE_COUNT }, (_, index) => (
             <span
               ref={(node) => {
-                contactRefs.current[index] = node;
+                waveRefs.current[index] = node;
               }}
               key={index}
-              className="touch-contact"
+              className="wave"
               aria-hidden="true"
             />
           ))}
           <h1 className="reader-title">BPM Reader</h1>
           <div className="reading" aria-live="polite">
-            <span
-              ref={flashRef}
-              className="feedback-flash"
-              aria-hidden="true"
-            />
             <span className={`state sr-only state-${readingState}`}>
               {readingState}
             </span>
             <div ref={recordRef} className={`record record-${readingState}`}>
-              <span
-                ref={(node) => {
-                  ringRefs.current[0] = node;
-                }}
-                className="impact-ring impact-ring-a"
-                aria-hidden="true"
-              />
-              <span
-                ref={(node) => {
-                  ringRefs.current[1] = node;
-                }}
-                className="impact-ring impact-ring-b"
-                aria-hidden="true"
-              />
-              <span
-                ref={(node) => {
-                  ringRefs.current[2] = node;
-                }}
-                className="impact-ring impact-ring-c"
-                aria-hidden="true"
-              />
-              <span ref={spindleRef} className="spindle" aria-hidden="true" />
+              <span className="spindle" aria-hidden="true" />
             </div>
             <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
               <span
@@ -906,9 +411,6 @@ export default function Home() {
 
                   return (
                     <span
-                      ref={(node) => {
-                        timingDotRefs.current[index] = node;
-                      }}
                       key={index}
                       className={`timing-dot ${index === activeDot ? "is-tap" : ""} ${
                         index === nextDot ? "is-next" : ""
@@ -972,8 +474,6 @@ export default function Home() {
             )}
           </div>
         </div>
-      </Ripple>
-      {/* Outside the ripple, which would otherwise redraw with every frame. */}
       {listening && (
         <div className="spectrum" aria-hidden="true">
           <canvas ref={attachSpectrum} className="spectrum-canvas" />
