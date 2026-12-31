@@ -1,3 +1,4 @@
+import { isNeon, neonAt, neonPhase } from "./neon";
 import type { SpectrumMeter } from "./spectrum";
 
 const WIDE_PX = 700;
@@ -13,6 +14,7 @@ export class SpectrumCanvas {
   private readonly sizes: ResizeObserver;
   private readonly modes: MutationObserver;
   private color = "";
+  private neon = false;
   private scale = 1;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -21,7 +23,7 @@ export class SpectrumCanvas {
     this.sizes.observe(canvas);
     this.modes = new MutationObserver(() => this.readColor());
     this.modes.observe(document.documentElement, {
-      attributeFilter: ["data-bs-theme"],
+      attributeFilter: ["data-color"],
     });
     this.resize();
     this.readColor();
@@ -37,7 +39,7 @@ export class SpectrumCanvas {
     if (!context) return;
     const { width, height } = canvas;
     context.clearRect(0, 0, width, height);
-    context.fillStyle = this.color;
+    context.fillStyle = this.neon ? this.rainbow(context, width) : this.color;
     const line = Math.round(2 * scale);
     const reach = height - line;
     const slot = width / meter.count;
@@ -61,5 +63,15 @@ export class SpectrumCanvas {
 
   private readColor() {
     this.color = getComputedStyle(this.canvas).color;
+    this.neon = isNeon();
+  }
+
+  private rainbow(context: CanvasRenderingContext2D, width: number) {
+    const across = context.createLinearGradient(0, 0, width, 0);
+    const phase = neonPhase();
+    for (let i = 0; i <= 36; i += 1) {
+      across.addColorStop(i / 36, `rgb(${neonAt(i / 36 - phase)})`);
+    }
+    return across;
   }
 }

@@ -1,7 +1,7 @@
 /**
  * Offline support for BPM Reader.
  *
- * Page and mode.js: from the network when there is one, so an update shows up
+ * Page and color.js: from the network when there is one, so an update shows up
  * at once.
  * The saved copy is used only offline.
  * Build files have a hash in their name, so a saved copy is always right.
@@ -18,7 +18,7 @@ async function savePage() {
   const page = await fetch("/", { cache: "no-store" });
   if (!page.ok) throw new Error(`The page answered ${page.status}`);
   const html = await page.clone().text();
-  const files = new Set(["/favicon.svg", "/mode.js", "/icons/icon-192.png"]);
+  const files = new Set(["/favicon.svg", "/color.js", "/icons/icon-192.png"]);
   for (const [path] of html.matchAll(/\/_next\/static\/[^"'\\\s<>)]+/g)) {
     files.add(path.replaceAll("&amp;", "&"));
   }
@@ -73,7 +73,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== location.origin) return;
 
   const page = request.mode === "navigate" && url.pathname === "/";
-  if (page || url.pathname === "/mode.js") {
+  if (page || url.pathname === "/color.js") {
     event.respondWith(
       fetch(request)
         .then((fresh) => {

@@ -4,6 +4,28 @@
   --font-sans: "Helvetica Neue", var(--font-inter), Helvetica, Arial, sans-serif;
 }
 
+/* The four looks of Nah DJ, with its exact colors. color.js sets data-color.
+   Black, white and the light and dark basics come from the design system. */
+[data-color="white"],
+[data-color="neon"] {
+  --text-3: #a3a3a3;
+  --border: #3a3a3a;
+}
+
+[data-color="paper"] {
+  --text-3: #595959;
+  --border: #c4c4c4;
+}
+
+[data-color="red"] {
+  --bg: #e10600;
+  --text-3: #ffd9d6;
+  --border: #ff7a72;
+  --border-strong: #ff7a72;
+  --accent-hover: #ffd9d6;
+  --accent-text: var(--bg);
+}
+
 * { -webkit-tap-highlight-color: transparent; }
 
 html,
@@ -187,6 +209,45 @@ body {
 /* A first guess stays grey until enough taps back it up. */
 .bpm-value.is-guess { color: var(--text-3); }
 
+/* Neon: two laps of the rainbow, so sliding by one lap has no seam. The glow is
+   a blurred copy that holds still while its hue turns, which costs very little. */
+[data-color="neon"] .bpm-value:not(.is-guess),
+[data-color="neon"] .bpm-value:not(.is-guess)::before {
+  background: linear-gradient(
+      90deg,
+      #ff2bd6, #ff3b3b, #ffb300, #39ff14, #00e5ff, #8a6bff,
+      #ff2bd6, #ff3b3b, #ffb300, #39ff14, #00e5ff, #8a6bff, #ff2bd6
+    ) 100% 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-color="neon"] .bpm-value:not(.is-guess) {
+  position: relative;
+  animation: neon-slide 7s steps(210) infinite;
+}
+
+[data-color="neon"] .bpm-value:not(.is-guess)::before {
+  content: attr(data-text);
+  content: attr(data-text) / "";
+  position: absolute;
+  inset: 0;
+  filter: blur(16px);
+  opacity: 0.75;
+  pointer-events: none;
+  animation: neon-glow 7s linear infinite;
+}
+
+@keyframes neon-slide {
+  to { background-position: 0 0; }
+}
+
+@keyframes neon-glow {
+  from { filter: blur(16px) hue-rotate(0deg); }
+  to { filter: blur(16px) hue-rotate(-360deg); }
+}
+
 .bpm-meta {
   width: 100%;
   color: var(--text-3);
@@ -327,12 +388,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* The page is dark unless mode.js says light, so one icon always shows. */
-.icon-dark,
-[data-bs-theme="light"] .icon-light { display: none; }
-
-[data-bs-theme="light"] .icon-dark { display: block; }
-
 @media (max-height: 500px) {
   .controls {
     right: max(env(safe-area-inset-right), var(--space-12));
@@ -364,4 +419,7 @@ body {
   .record,
   .spindle,
   .timing-dot { transition: none; }
+
+  [data-color="neon"] .bpm-value,
+  [data-color="neon"] .bpm-value::before { animation: none !important; }
 }

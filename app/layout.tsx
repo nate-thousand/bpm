@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     shortcut: "/favicon.svg",
     apple: "/icons/apple-touch-icon.png",
   },
-  // A black status bar reads in both dark and light mode.
+  // A black status bar reads in every look.
   appleWebApp: { capable: true, title: "BPM Reader", statusBarStyle: "black" },
 };
 
@@ -38,12 +38,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // mode.js sets data-bs-theme before React starts.
+    // color.js sets the look before React starts.
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
-        {/* Runs before the first paint so the page never flashes the wrong mode. */}
+        {/* Runs before the first paint so the page never flashes the wrong color. */}
         {/* eslint-disable-next-line @next/next/no-sync-scripts */}
-        <script src="/mode.js" />
+        <script src="/color.js" />
       </head>
       <body>
         {children}

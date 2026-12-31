@@ -5,6 +5,8 @@
 // The page's own record stays in place, hidden, and is read every frame. Its
 // size, ring and press all still come from CSS and tap-motion.ts.
 
+import { isNeon, NEON, neonAt, neonPhase } from "./neon";
+
 const MAX_WAVES = 6;
 /** How far the water can bend the record, in CSS pixels. */
 const BEND = 9;
@@ -13,6 +15,8 @@ const WAVELENGTH = 84;
 const SPEED = 460;
 /** Seconds until a wave is gone. */
 const WAVE_LIFE = 1.5;
+/** The neon drift is slow, so 30 frames a second is plenty. */
+const DRIFT_MS = 32;
 
 const VERTEX = `#version 300 es
 in vec2 corner;
@@ -24,6 +28,9 @@ out vec4 color;
 uniform float scale;
 uniform float height;
 uniform vec3 ink;
+// Neon: 1 or 0, how far the colors have slid, and the colors.
+uniform vec2 neon;
+uniform vec3 loop[6];
 uniform float opacity;
 uniform vec2 center;
 // Outer radius and ring width, for the record and its spindle.
@@ -36,6 +43,20 @@ float ring(float d, vec2 shape, float edge) {
   float outside = smoothstep(edge, -edge, d - shape.x);
   float hole = smoothstep(edge, -edge, d - (shape.x - shape.y));
   return outside - hole;
+}
+
+// The same ring after a blur of 16 pixels.
+float glow(float d, vec2 shape) {
+  float outside = 1.0 / (1.0 + exp((d - shape.x) / 9.4));
+  float hole = 1.0 / (1.0 + exp((d - (shape.x - shape.y)) / 9.4));
+  // Filled in: there is no hole.
+  return shape.y > shape.x ? outside : outside - hole;
+}
+
+vec3 rainbow(float u) {
+  float x = fract(u) * 6.0;
+  int i = int(x) % 6;
+  return mix(loop[i], loop[(i + 1) % 6], fract(x));
 }
 
 void main() {
@@ -62,7 +83,15 @@ void main() {
   // A little light on the side of each wave that faces up and to the left.
   float light = max(0.0, dot(slope, vec2(-0.55, -0.83))) * 0.2;
   float alpha = max(shape, light);
-  color = vec4(ink * alpha, alpha);
+  vec3 paint = ink;
+  if (neon.x > 0.5) {
+    paint = rainbow((at.x - center.x) / (2.0 * max(record.x, 1.0)) + 0.5 - neon.y);
+    if (record.x > 0.0) {
+      float halo = max(glow(d, record), glow(d, spindle)) * 0.75 * opacity;
+      alpha = max(alpha, shape + halo * (1.0 - shape));
+    }
+  }
+  color = vec4(paint * alpha, alpha);
 }`;
 
 type Wave = { x: number; y: number; born: number; strength: number };
@@ -74,6 +103,7 @@ export class WaterCanvas {
   private readonly at: (name: string) => WebGLUniformLocation | null;
   private readonly sizes: ResizeObserver;
   private readonly modes: MutationObserver;
+  private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly onLost = () => {
     // The page's own record shows again.
     this.canvas.hidden = true;
@@ -90,11 +120,16 @@ export class WaterCanvas {
     this.at = (name) => gl.getUniformLocation(program, name);
     this.canvas.hidden = false;
     this.canvas.addEventListener("webglcontextlost", this.onLost);
-    this.sizes = new ResizeObserver(() => this.draw());
+    // The record comes back at full size when mic mode ends.
+    this.sizes = new ResizeObserver(() => {
+      this.draw();
+      this.wake();
+    });
     this.sizes.observe(canvas);
+    this.sizes.observe(record);
     this.modes = new MutationObserver(() => this.wake());
     this.modes.observe(document.documentElement, {
-      attributeFilter: ["data-bs-theme"],
+      attributeFilter: ["data-color"],
     });
     this.draw();
   }
@@ -146,14 +181,24 @@ export class WaterCanvas {
   /** Draws until the water is still and the record has stopped moving. */
   wake() {
     if (this.frame) return;
-    const step = () => {
-      this.draw();
+    let drawn = 0;
+    const step = (time: number) => {
       const moving =
         this.waves.length > 0 ||
         this.record.getAnimations({ subtree: true }).length > 0;
-      this.frame = moving && this.running ? requestAnimationFrame(step) : 0;
+      if (moving || time - drawn >= DRIFT_MS) {
+        this.draw();
+        drawn = time;
+      }
+      const again = this.running && (moving || this.drifting);
+      this.frame = again ? requestAnimationFrame(step) : 0;
     };
     this.frame = requestAnimationFrame(step);
+  }
+
+  /** Neon never stops sliding while the record shows. */
+  private get drifting() {
+    return isNeon() && this.record.offsetWidth > 0 && !this.still.matches;
   }
 
   destroy() {
@@ -197,6 +242,11 @@ export class WaterCanvas {
     gl.uniform1f(this.at("scale"), scale);
     gl.uniform1f(this.at("height"), height);
     gl.uniform3f(this.at("ink"), red, green, blue);
+    gl.uniform2f(this.at("neon"), isNeon() ? 1 : 0, neonPhase());
+    gl.uniform3fv(
+      this.at("loop"),
+      NEON.flatMap((_, i) => neonAt(i / NEON.length)).map((v) => v / 255),
+    );
     gl.uniform1f(this.at("opacity"), Number(style.opacity));
     gl.uniform2f(
       this.at("center"),

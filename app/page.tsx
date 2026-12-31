@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { MicIcon, MoonIcon, ResetIcon, SunIcon } from "./icons";
+import { ColorIcon, MicIcon, ResetIcon } from "./icons";
 import { enter, hit, lockPulse, ripple } from "./tap-motion";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
 import { SPECTRUM_MARKS, spectrumPosition } from "./spectrum";
@@ -23,9 +23,9 @@ const SETTLING_TAPS = 5;
 
 type ReadingState = "ready" | "measuring" | "stabilizing" | "locked";
 type ScreenState = "start" | "first" | "live" | "result";
-type ModeWindow = Window & {
-  /** Set by the design system's mode.js. */
-  designMode?: { set: (mode: "light" | "dark") => void };
+type ColorWindow = Window & {
+  /** Set by public/color.js. */
+  nextColor?: () => void;
 };
 type Point = { x: number; y: number };
 type WakeLockSentinel = {
@@ -244,9 +244,8 @@ export default function Home() {
     toggleListening();
   }, [resetTaps, toggleListening]);
 
-  const toggleMode = useCallback(() => {
-    const isLight = document.documentElement.dataset.bsTheme === "light";
-    (window as ModeWindow).designMode?.set(isLight ? "dark" : "light");
+  const nextColor = useCallback(() => {
+    (window as ColorWindow).nextColor?.();
   }, []);
 
   // Match the phone's browser bar to the page.
@@ -260,7 +259,7 @@ export default function Home() {
     };
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(root, { attributeFilter: ["data-bs-theme"] });
+    observer.observe(root, { attributeFilter: ["data-color"] });
     return () => {
       observer.disconnect();
       meta.remove();
@@ -424,6 +423,7 @@ export default function Home() {
             <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
               <span
                 className={`bpm-value ${isGuess ? "is-guess" : ""}`}
+                data-text={displayText}
               >
                 {displayText}
               </span>
@@ -474,12 +474,11 @@ export default function Home() {
             <button
               className="btn btn-outline-primary btn-icon"
               type="button"
-              aria-label="Switch between dark and light"
+              aria-label="Change color"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={toggleMode}
+              onClick={nextColor}
             >
-              <SunIcon className="icon-light" />
-              <MoonIcon className="icon-dark" />
+              <ColorIcon />
             </button>
             <button
               className={`btn btn-icon ${live.listening ? "btn-primary" : "btn-outline-primary"}`}

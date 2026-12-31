@@ -20,7 +20,7 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 | Tap for BPM | Stays, same gesture. New math, honest readout, stricter lock. |
 | Mic mode BPM engine | Stayed in Phases 1 to 3. Rebuilt 2026-12-31. |
 | Mic mode screen | Gets a large live spectrum. |
-| Tempo range, theme and reset buttons | Stay, restyled. |
+| Tempo range, theme and reset buttons | Stay, restyled. Since 2026-12-31 the theme button steps through the four looks of Nah DJ: white, paper, red and neon. |
 
 ## Phase 1: Name and design system (done 2026-12-29)
 
