@@ -4,11 +4,12 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 
 ## Status
 
-- **Now:** Phases 1 to 3 are done (2026-12-29): the name, design system, new tap math and large spectrum.
+- **Now:** the tempo engine is rebuilt (2026-12-31): fewer wrong locks, faster, 40 to 240 BPM. Numbers and limits in `bench/REPORT.md`. Not live yet.
+- **Done before:** Phases 1 to 3 (2026-12-29): the name, design system, new tap math and large spectrum.
 - **Released:** it replaces the old app at bpm-ten.vercel.app. Nate chose to go live before the phone check.
 - **Next:** the phone check, on the live app.
 - **Blocked:** nothing.
-- **Last reviewed:** 2026-12-29
+- **Last reviewed:** 2026-12-31
 
 ## What changes and what stays
 
@@ -17,7 +18,7 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 | Signal-9-Live logo | Removed. "BPM Reader" as real text. |
 | Look | Rebuilt on Nate's design system, portfolio theme. |
 | Tap for BPM | Stays, same gesture. New math, honest readout, stricter lock. |
-| Mic mode BPM engine | Stays as it is. No engine changes. |
+| Mic mode BPM engine | Stayed in Phases 1 to 3. Rebuilt 2026-12-31. |
 | Mic mode screen | Gets a large live spectrum. |
 | Tempo range, theme and reset buttons | Stay, restyled. |
 

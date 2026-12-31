@@ -24,6 +24,52 @@ Real-track labels come from ID3 tags, so they are only as good as whatever tagge
 
 The current real set is 34 tracks, 30 of them drum and bass, so it says a lot about one genre and little about the rest.
 
+## Engine rebuild, before and after (2026-12-31)
+
+580 runs of 24 to 30 seconds: 290 clips, each clean and as a phone in a noisy room hears it. Every reading is checked, not only the last, and "right" means within 0.5 BPM. Run it with `node bench/score.mjs` after `node bench/build-set.mjs`.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Locked on the right tempo at the end, clean | 71% | 80% |
+| Locked on the right tempo at the end, phone in room | 72% | 77% |
+| Whole songs: locked and right | 86% | 93% |
+| Whole songs: locked on a wrong number at any moment | 42% | 16% |
+| All clips: locked on a wrong number at any moment | 28% | 11% |
+| No beat at all (speech, crowd, hiss): false lock at any moment | 44% | 6% |
+| Tempos from 40 to 240 BPM: locked and right | 71% (48 runs) | 95% (40 runs) |
+| Hard cuts between songs: wrong at any moment after 5 s | 63% | 29% |
+| Median time to lock | 6.0 s | 4.8 s clean, 5.0 s in a room |
+| Locked within 5 s | 32 to 35% | 43 to 48% |
+| Median error when right | 0.04 BPM | 0.01 BPM |
+| One analysis | 36 ms with the Mac busy | 2 to 5 ms |
+
+Clips held out from tuning: 80% locked and right (was 70%), 12% wrong at any moment (was 27%).
+
+In the app, Chrome 159 on the Mac: first lock after 3.8 s on a real track, 60 frames a second, main thread 3.6% busy, taps handled and drawn in about 3 ms, no audio contexts or workers left after 20 quick starts and stops. WebKit (Safari's engine) also locks after 3.8 s, neural tracker included. Firefox was not tested. An hour of sound through the engine: no slowdown (2.1 to 2.4 ms per analysis) and no memory growth.
+
+**What changed**
+
+- A lock needs two unrelated methods to agree: hits that repeat (`app/periodicity.ts`) and the neural beat tracker. The repeats can also lock alone when they are very clear for 2.5 s.
+- The neural tracker was believed from 60% confidence. Under 90% it is mostly wrong, so it is now ignored there. Its answer is also dropped when a song change bends the beats.
+- The range is 40 to 240 BPM (was 60 to 200).
+- Quiet sound is turned up before hits are looked for.
+- No number shows until it is locked. A number in doubt turns grey and goes after 6 s.
+- The neural tracker runs every second until there is a lock, then every four, and never more than about 40% of the time on a slow phone.
+
+**What the numbers do not say**
+
+- The reference tempos of whole songs were worked out offline by the same neural model and a second method that had to agree within 0.4%. Songs where they did not agree were left out, so those were probably the hard ones.
+- "Before" was replayed with the new code that turns neural beats into a tempo, so the old engine did slightly better here than it did in the app.
+- Everything is played back from files. No real phone, room or mic was used.
+
+**Known limits**
+
+- Half or double time: 11% of runs lock on it, mostly bare percussion loops, half-time trap and slow brushes. The range button or four taps settle it.
+- Loose live drums move by more than 0.5 BPM on their own, and most of the remaining wrong moments are that.
+- After a song change the right number takes about 6 s after a cut and 9 s in a blend.
+- Synth and piano loops with no drums usually stay on "listening". The old engine often locked on a wrong number there.
+- Until the 21 MB neural model has loaded for the first time, fewer songs lock.
+
 <!-- results -->
 
 Tempo benchmark · range set by DJ · 2026-11-28 · 170s

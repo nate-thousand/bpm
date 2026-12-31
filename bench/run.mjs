@@ -13,8 +13,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  ANALYSIS_SECONDS,
   createOnsetDetector,
   LiveTempoTracker,
+  NEURAL_START,
   ONSET_HOP,
   TEMPO_TUNING,
 } from "../app/tempo-engine.ts";
@@ -33,7 +35,6 @@ const LOCAL_DIR = here("./local/");
 const MANIFEST = here("./local/manifest.json");
 const CLIP_SECONDS = 20;
 const CLIP_POSITIONS = [0.3, 0.55, 0.8];
-const ANALYSIS_SECONDS = 0.5;
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -70,8 +71,7 @@ if (useNeural) {
     here("../public/models/beat-this-small.onnx"),
   );
 }
-const NEURAL_EVERY = 2;
-const NEURAL_START = 4;
+const NEURAL_EVERY = 1;
 const NEURAL_WINDOW = Math.round(NEURAL_FPS * 10);
 
 async function neuralTempo(mel) {
@@ -112,7 +112,7 @@ async function track(samples, range = null) {
       const prevDue = Math.floor((t - block / SAMPLE_RATE - NEURAL_START) / NEURAL_EVERY);
       if (t >= NEURAL_START && due !== prevDue) {
         const tempo = await neuralTempo(mel);
-        if (tempo && tempo.confidence >= 0.6) tracker.setNeural(tempo.bpm);
+        tracker.setNeural(tempo);
       }
     }
     const result = push(samples[i]);

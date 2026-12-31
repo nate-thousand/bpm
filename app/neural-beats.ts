@@ -262,17 +262,40 @@ export type NeuralTempo = {
   /** 0 to 1: share of the window covered by an even run of beats. */
   confidence: number;
   beats: number;
+  /** How much sound the answer rests on. */
+  seconds: number;
 };
 
+/** Shorter looks at the latest sound, in seconds, for just after a change. */
+const LATEST_SECONDS = [6, 4];
+/** A look this even is good enough. */
+const EVEN = 0.9;
+/** How far beats may stray from an even line, as a share of a beat. */
+const STRAIGHT = 0.035;
+
 /**
- * Tempo from the model's beat logits: pick the beats, then fit one straight
- * line through their times. Missed beats count as two intervals, so one
- * dropout does not halve the tempo.
+ * Tempo from the model's beat logits. When the whole window has no even beat,
+ * the latest part of it may: the song just changed or just started.
  */
 export function tempoFromBeatLogits(
   logits: Float32Array,
   fps = NEURAL_FPS,
 ): NeuralTempo | null {
+  const whole = evenBeats(logits, fps);
+  if (whole && whole.confidence >= EVEN) return whole;
+  for (const seconds of LATEST_SECONDS) {
+    if (logits.length <= seconds * fps) continue;
+    const latest = evenBeats(logits.subarray(-Math.round(seconds * fps)), fps);
+    if (latest && latest.confidence >= EVEN) return latest;
+  }
+  return whole;
+}
+
+/**
+ * Picks the beats, then fits one straight line through their times. Missed
+ * beats count as two intervals, so one dropout does not halve the tempo.
+ */
+function evenBeats(logits: Float32Array, fps: number): NeuralTempo | null {
   const peaks: number[] = [];
   for (let i = 0; i < logits.length; i += 1) {
     if (logits[i] <= 0) continue;
@@ -318,10 +341,19 @@ export function tempoFromBeatLogits(
   }
   if (den <= 0) return null;
   const period = num / den;
-  const span = (peaks[n - 1] - peaks[0]) / logits.length;
+  // A change of tempo bends the line: every gap can look even while the beats
+  // drift off it, and the slope is then a tempo nobody played.
+  const squares = peaks.reduce(
+    (sum, peak, k) => sum + (peak - meanT - period * (index[k] - meanI)) ** 2,
+    0,
+  );
+  const straight = Math.sqrt(squares / n) < STRAIGHT * period;
+  // The beats cover the time around them too, up to half a beat each side.
+  const span = Math.min(1, (peaks[n - 1] - peaks[0] + 1.5 * median) / logits.length);
   return {
     bpm: (60 * fps) / period,
-    confidence: Math.max(0, Math.min(1, (regular / intervals.length) * span)),
+    confidence: Math.max(0, Math.min(straight ? 1 : EVEN / 2, (regular / intervals.length) * span)),
     beats: n,
+    seconds: logits.length / fps,
   };
 }

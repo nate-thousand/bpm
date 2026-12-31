@@ -1,15 +1,20 @@
 /// <reference lib="webworker" />
 // Runs the tempo analysis off the main thread so the screen never waits on
 // it. The audio worklet sends onset frames straight here over a
-// MessageChannel; readings go back to the page twice a second.
+// MessageChannel; readings go back to the page four times a second.
 
-import { LiveTempoTracker, type TempoRange } from "./tempo-engine";
+import {
+  ANALYSIS_SECONDS,
+  LiveTempoTracker,
+  type NeuralAnswer,
+  type TempoRange,
+} from "./tempo-engine";
 
 export type TempoWorkerIn =
   | { type: "init"; fps: number; range: TempoRange | null; port: MessagePort }
   | { type: "range"; range: TempoRange | null }
   | { type: "hint"; bpm: number | null }
-  | { type: "neural"; bpm: number | null }
+  | { type: "neural"; answer: NeuralAnswer | null }
   | { type: "reset" };
 
 export type TempoWorkerOut = {
@@ -17,8 +22,9 @@ export type TempoWorkerOut = {
   reading: ReturnType<LiveTempoTracker["analyze"]>;
 };
 
-const ANALYSIS_MS = 500;
 let tracker: LiveTempoTracker | null = null;
+/** False while no sound arrives, so a paused mic costs nothing. */
+let fresh = false;
 
 function analyze() {
   if (!tracker) return;
@@ -35,10 +41,14 @@ addEventListener("message", (event: MessageEvent<TempoWorkerIn>) => {
   if (message.type === "init") {
     tracker = new LiveTempoTracker(message.fps);
     tracker.setRange(message.range);
-    message.port.onmessage = (frame: MessageEvent<number[]>) => {
-      tracker?.push(frame.data[0], frame.data[1], frame.data.slice(2));
+    message.port.onmessage = (frame: MessageEvent<number[][]>) => {
+      for (const [flux, rms, ...bands] of frame.data) tracker?.push(flux, rms, bands);
+      fresh = true;
     };
-    setInterval(analyze, ANALYSIS_MS);
+    setInterval(() => {
+      if (fresh) analyze();
+      fresh = false;
+    }, ANALYSIS_SECONDS * 1000);
   } else if (message.type === "range") {
     tracker?.setRange(message.range);
     analyze();
@@ -46,7 +56,7 @@ addEventListener("message", (event: MessageEvent<TempoWorkerIn>) => {
     tracker?.setHint(message.bpm);
     analyze();
   } else if (message.type === "neural") {
-    tracker?.setNeural(message.bpm);
+    tracker?.setNeural(message.answer);
   } else if (message.type === "reset") {
     tracker?.reset();
     analyze();

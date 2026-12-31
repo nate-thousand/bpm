@@ -104,7 +104,7 @@ const stab = (freq, vel = 0.12) => {
  * `beatAt(n)` maps a beat number (can be fractional) to seconds, which lets a
  * case drift, swing or change tempo. Events are [beat, instrument, ...args].
  */
-function render({ seconds, beatAt, bars, eventsPerBar, beatsPerBar = 4, seed, pad = 0.04, jitterMs = 0 }) {
+export function render({ seconds, beatAt, bars, eventsPerBar, beatsPerBar = 4, seed, pad = 0.04, jitterMs = 0 }) {
   const random = rng(seed);
   const out = new Float32Array(Math.round(SAMPLE_RATE * seconds));
   const jitter = rng(seed + 7);
@@ -137,23 +137,23 @@ function render({ seconds, beatAt, bars, eventsPerBar, beatsPerBar = 4, seed, pa
   return out;
 }
 
-const steady = (bpm, offset = 0.21) => (beat) => (beat - offset) * (60 / bpm);
-const swing = (bpm, amount, offset = 0.17) => (beat) => {
+export const steady = (bpm, offset = 0.21) => (beat) => (beat - offset) * (60 / bpm);
+export const swing = (bpm, amount, offset = 0.17) => (beat) => {
   // Delay every off-eighth: 0.5 is straight, 0.66 is triplet swing.
   const whole = Math.floor(beat);
   const swung = Math.abs(beat - whole - 0.5) < 1e-6 ? whole + amount : beat;
   return (swung - offset) * (60 / bpm);
 };
 
-const k = (v = 1) => (r) => kick(v, r);
-const s = (v = 1) => (r) => snare(v, r);
-const h = (v = 1) => (r) => hat(v, r);
-const oh = (v = 1) => (r) => openHat(v, r);
-const sh = (v = 1) => (r) => shaker(v, r);
-const rd = (v = 1) => (r) => ride(v, r);
-const rm = (v = 1) => () => rim(v);
-const b = (f, v, len) => () => bass(f, v, len);
-const st = (f, v) => () => stab(f, v);
+export const k = (v = 1) => (r) => kick(v, r);
+export const s = (v = 1) => (r) => snare(v, r);
+export const h = (v = 1) => (r) => hat(v, r);
+export const oh = (v = 1) => (r) => openHat(v, r);
+export const sh = (v = 1) => (r) => shaker(v, r);
+export const rd = (v = 1) => (r) => ride(v, r);
+export const rm = (v = 1) => () => rim(v);
+export const b = (f, v, len) => () => bass(f, v, len);
+export const st = (f, v) => () => stab(f, v);
 
 const SECONDS = 20;
 

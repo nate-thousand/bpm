@@ -1,147 +1,90 @@
 // Live tempo engine. Pure functions and classes with no DOM access, so the
-// same code runs in the audio worklet, the page, and the Node tests.
+// same code runs in the audio worklet, a worker, and the Node tests.
+//
+// Two unrelated methods listen: periodicity.ts looks for hits that repeat, and
+// the neural tracker (neural-beats.ts) looks for beats. The number is shown
+// once they agree, or once the repeats alone are very clear for a while.
+// Anything less stays "listening".
 
+import { MAX_BPM, MIN_BPM, Periodicity } from "./periodicity.ts";
+
+/** Samples per onset frame at 44.1 kHz. See onsetHop for other rates. */
 export const ONSET_HOP = 256;
-export const MIN_BPM = 60;
-export const MAX_BPM = 200;
-const WINDOW_SECONDS = 8;
-const MIN_SECONDS = 3;
-const PHASE_SECONDS = 4;
+/** Keeps about 172 frames a second whatever rate the mic runs at. */
+export const onsetHop = (sampleRate: number) =>
+  Math.max(1, Math.round((ONSET_HOP * sampleRate) / 44100));
+
+/** How often the app asks for a reading. */
+export const ANALYSIS_SECONDS = 0.25;
+/** The neural tracker's first answer comes after this much sound. */
+export const NEURAL_START = 3;
+
+export const TEMPO_TUNING = {
+  /** The most sound used for one reading. */
+  windowSeconds: 10,
+  /** The latest sound, checked for a change of song. */
+  recentSeconds: 4,
+  recentBeats: 6,
+  minSeconds: 2.5,
+  /** Which of several equally good tempos to pick, before anything else says. */
+  usualBpm: 115,
+  usualWidth: 0.9,
+  /** The neural tracker is right 96% of the time from here up. */
+  neuralConfidence: 0.9,
+  neuralSeconds: 3,
+  /** A tempo both methods hear needs this score, */
+  agreedScore: 0.1,
+  /** at least this share of the best other rhythm's score, */
+  agreedShare: 0.75,
+  /** and this many readings in a row. */
+  agreedReadings: 3,
+  /** The same for a tempo only the repeats show. */
+  aloneScore: 0.3,
+  aloneShare: 1.3,
+  aloneReadings: 10,
+  /** How much of each new measurement a locked tempo takes on. */
+  ease: 0.15,
+  /** Readings count as the same tempo within this share. */
+  same: 0.005,
+  /** The latest sound runs at a new pace when it differs by this share, */
+  shift: 0.01,
+  /** and fits that pace this many times better than the old one. */
+  shiftShare: 1.25,
+  /** Readings in a row against the lock before it is dropped. */
+  doubts: 6,
+  /** With no clear rhythm either way, the lock lasts this long. */
+  holdSeconds: 8,
+};
+
 /** How long a tapped tempo steers the reading. */
 const HINT_SECONDS = 45;
 /** Taps are a few percent off; anything within this counts as the same tempo. */
 const HINT_TOLERANCE = 0.05;
-/** How much a rhythm that does not match the taps is held back. */
-const HINT_MISMATCH = 0.3;
-/** Audio fit by which a rhythm must beat the tapped one to overrule taps. */
-const HINT_CONFLICT = 1.25;
-/** How long one neural result steers the reading. */
-const NEURAL_SECONDS = 6;
-/** Readings in a row that must agree with the taps to lock. */
-const HINT_LOCK_READINGS = 2;
+/** Below this loudness there is nothing to hear. */
+const SILENCE_RMS = 0.0004;
+const SILENCE_SECONDS = 1.5;
+/** An unlocked number fades from the screen after this long. */
+const FORGET_SECONDS = 6;
+/** The neural tracker's decimals are good from this much sound up, */
+const EXACT_SECONDS = 8;
+/** to within this share. */
+const EXACT_SHARE = 0.003;
+/** Neural answers in a row that must ask for half or double time. */
+const OCTAVE_ANSWERS = 4;
 
-/** True when a and b are the same tempo, or half or double of it. */
-function nearOctave(a: number, b: number, tolerance: number) {
-  const octaves = Math.log2(a / b);
-  return Math.abs(octaves - Math.round(octaves)) < Math.log2(1 + tolerance) &&
-    Math.abs(Math.round(octaves)) <= 1;
-}
-
-/**
- * Candidate-tempo scoring. A true beat period repeats at 2 and 4 beats (half
- * bar, bar); a 2/3 or 3/2 misreading does not, so weighting those multiples
- * is what keeps syncopated kicks (drum and bass, trap, breaks) from winning.
- * Exported so the benchmark can try variants.
- */
-export const TEMPO_TUNING = {
-  weights: [1, 0.5, 0, 0.5] as number[],
-  priorCenter: 120,
-  priorWidth: 0.85,
-  /** "grid" re-ranks the best candidates by how well a beat grid fits. */
-  mode: "grid" as "grid" | "acf",
-  candidates: 6,
-  /** Grid-fit every period (in steps of this many frames) instead of peaks. */
-  fullSearchStep: 0,
-  /** Stage 1 (metrical family): plain grid fit, no tempo preference. */
-  familyPenalty: 0,
-  /** Fit the family grid per band so it must land on the same instrument. */
-  familyPerBand: true,
-  /** How band fits combine: "sum", "product" (must fit every band) or
-   * "relative" (each band's fit over its own best, so every band gets an
-   * equal vote however sparse it is). */
-  familyCombine: "sum" as "sum" | "product" | "relative",
-  /** How many leading candidates get their period fine-tuned. */
-  refineTop: 8,
-  /** Measure repetition inside each band, so a kick and a later hat do not
-   * look like a repeat. */
-  acfPerBand: true,
-  /** Stage 1 multiplies the grid fit by the repetition score to this power. */
-  familyAcfPower: 0,
-  familyPriorPower: 0,
-  /** Stage 2 (half, normal or double time): contrast plus tempo preference. */
-  octavePenalty: 0.75,
-  octavePriorPower: 1,
-  /** Backbeat test: how strongly to prefer the tempo whose beats, not
-   * off-beats, carry the snare band. */
-  backbeatPower: 4,
-  backbeatBand: 1,
-  /** Metrical relatives of each candidate peak that also get scored. */
-  relatives: [1, 2 / 3, 3 / 2, 1 / 2, 2, 3 / 4, 4 / 3] as number[],
-  /** Lock when lockAgree of the last lockWindow readings agree... */
-  lockWindow: 4,
-  lockAgree: 3,
-  lockConfidence: 0.1,
-  /** ...and the winning rhythm beat the best different rhythm by this
-   * factor (1 disables). A close second means the call is a guess. */
-  lockMargin: 1.15,
-};
-
-/** Best grid phase for a period, on the combined envelope. */
-function bestPhase(o: Float32Array, period: number) {
-  let best = -Infinity;
-  let bestAt = 0;
-  for (let phase = 0; phase < Math.ceil(period); phase += 1) {
-    let sum = 0;
-    for (let t = phase; t < o.length; t += period) {
-      const i = Math.round(t);
-      sum += Math.max(o[i - 1] ?? 0, o[i], o[i + 1] ?? 0);
-    }
-    if (sum > best) {
-      best = sum;
-      bestAt = phase;
-    }
-  }
-  return bestAt;
-}
-
-/** Share of a band's grid energy that lands on the beats rather than halfway. */
-function onBeatShare(env: Float32Array, period: number, phase: number) {
-  let on = 0;
-  let off = 0;
-  for (let t = phase; t < env.length; t += period) {
-    const i = Math.round(t);
-    const j = Math.round(t + period / 2);
-    on += Math.max(env[i - 1] ?? 0, env[i], env[i + 1] ?? 0);
-    if (j < env.length) off += Math.max(env[j - 1] ?? 0, env[j], env[j + 1] ?? 0);
-  }
-  return on + off > 1e-9 ? on / (on + off) : 0.5;
-}
-
-
-
-/**
- * How well a beat grid with this period fits the onsets: the mean onset
- * strength on the beats, minus part of the strength halfway between them,
- * at the best phase. The true beat catches every kick and snare; a 2/3 or
- * 3/2 grid drifts through the bar and averages out; half time lands on the
- * snares' gaps; double time picks up the weaker off-beats.
- */
-function gridFit(o: Float32Array, period: number, offbeatPenalty: number) {
-  const n = o.length;
-  let best = -Infinity;
-  const steps = Math.ceil(period);
-  for (let phase = 0; phase < steps; phase += 1) {
-    let on = 0;
-    let off = 0;
-    let count = 0;
-    for (let t = phase; t < n; t += period) {
-      const i = Math.round(t);
-      const j = Math.round(t + period / 2);
-      on += Math.max(o[i - 1] ?? 0, o[i], o[i + 1] ?? 0);
-      if (j < n) off += Math.max(o[j - 1] ?? 0, o[j], o[j + 1] ?? 0);
-      count += 1;
-    }
-    const score = (on - offbeatPenalty * off) / Math.max(1, count);
-    if (score > best) best = score;
-  }
-  return best;
-}
+const usable = (bpm: number | null): bpm is number =>
+  bpm !== null && Number.isFinite(bpm) && bpm >= MIN_BPM * 0.95 && bpm <= MAX_BPM * 1.05;
+const within = (a: number, b: number, share: number) => Math.abs(a / b - 1) <= share;
+/** True when a and b are the same tempo, or half, double or a quarter of it. */
+const related = (a: number, b: number, share: number) =>
+  [0.25, 0.5, 1, 2, 4].some((m) => within(a, b * m, share));
 
 /**
  * Splits audio into bands at the given crossover frequencies (two-pole
  * low-passes, differenced) and returns a push function. Every `hop` samples
- * it returns [onsetFlux, rms, ...bandFlux]; otherwise null. Self-contained on
- * purpose: it is stringified into the worklet.
+ * it returns [onsetFlux, rms, ...bandFlux]; otherwise null. Quiet sound is
+ * turned up first, so a record across the room has hits as clear as one next
+ * to the mic. Self-contained on purpose: it is stringified into the worklet.
  */
 export function createOnsetDetector(
   sampleRate: number,
@@ -156,8 +99,14 @@ export function createOnsetDetector(
   const energy = new Float64Array(bandCount);
   const previous = new Float64Array(bandCount);
   let count = 0;
+  let frames = 0;
+  let usual = 0;
+  /** Frames over which the usual loudness is worked out: about 3 s. */
+  const memory = (3 * sampleRate) / hop;
 
   return function push(x: number): number[] | null {
+    // One bad sample would stay in the filters for good.
+    if (!(Math.abs(x) < 1e3)) x = 0;
     let below = 0;
     for (let k = 0; k < a.length; k += 1) {
       stage1[k] += a[k] * (x - stage1[k]);
@@ -173,621 +122,357 @@ export function createOnsetDetector(
 
     const out = [0, 0];
     let total = 0;
+    for (let b = 0; b < bandCount; b += 1) total += energy[b] / hop;
+    frames += 1;
+    usual += (total - usual) / Math.min(frames, memory);
+    const gain = Math.max(1e4, 100 / Math.max(usual, 1e-8));
     for (let b = 0; b < bandCount; b += 1) {
-      const level = Math.log1p((energy[b] / hop) * 1e4);
+      const level = Math.log1p((energy[b] / hop) * gain);
       const rise = Math.max(0, level - previous[b]);
       previous[b] = level;
       out[0] += rise;
-      total += energy[b];
       energy[b] = 0;
       out.push(rise);
     }
-    out[1] = Math.sqrt(total / hop);
+    out[1] = Math.sqrt(total);
     count = 0;
     return out;
   };
 }
 
 export type TempoReading = {
-  /** Smoothed tempo, rounded for display. Null until there is a beat. */
+  /** Rounded for display. Null until there is a tempo to trust. */
   bpm: number | null;
-  /** Smoothed tempo with decimals. */
+  /** The same with decimals. */
   exactBpm: number | null;
-  /** True once several readings in a row agree. */
+  /** True while the number can be trusted right now. */
   locked: boolean;
-  /** 0 to 1, how periodic the onset envelope is. */
+  /** 0 to 1, how well the sound repeats at this tempo. */
   confidence: number;
-  /** True while the input is louder than the room-noise floor. */
+  /** True while there is something to hear. */
   hasSignal: boolean;
-  /** Milliseconds since the most recent beat, measured at analysis time. */
-  lastBeatAgoMs: number | null;
 };
 
-type RawEstimate = {
+export type NeuralAnswer = {
   bpm: number;
   confidence: number;
-  periodFrames: number;
-  /** Best family fit over the best fit of a different rhythm (not an octave). */
-  margin: number;
+  /** How much sound it rests on. */
+  seconds: number;
 };
 
-function autocorrelate(o: Float32Array, lag: number) {
-  let sum = 0;
-  for (let i = lag; i < o.length; i += 1) sum += o[i] * o[i - lag];
-  return sum / (o.length - lag);
-}
-
-function parabolicPeak(a: number, b: number, c: number) {
-  const denominator = a - 2 * b + c;
-  if (denominator >= 0) return 0;
-  return Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / denominator));
-}
+type Candidate = { bpm: number; score: number; agreed: boolean };
 
 export class LiveTempoTracker {
   readonly fps: number;
-  private readonly buffer: Float32Array;
-  private bandBuffers: Float32Array[] = [];
-  private hasBands = false;
+  private readonly size: number;
+  private bands: Float32Array[] = [];
   private written = 0;
+  /** First frame of the song playing now. */
+  private since = 0;
   private quietFrames = 0;
-  private recentRms = 0;
   private current: number | null = null;
   private displayed: number | null = null;
-  private disagree = 0;
-  private octaveDisagree = 0;
-  private history: number[] = [];
-  private lastConfidence = 0;
-  private margins: number[] = [];
+  private locked = false;
+  /** The frame at which the sound last backed the current tempo. */
+  private backedAt = 0;
+  private confidence = 0;
+  private candidates: Candidate[] = [];
+  private doubts = 0;
+  /** The latest sound's own tempo, while it differs from the lock. */
+  private shifts: number[] = [];
+  private octaveVotes: number[] = [];
   private range: TempoRange | null = null;
   private hint: number | null = null;
   private hintUntil = 0;
   /** The shown tempo came from taps and has not been measured yet. */
   private fromTaps = false;
-
-  /**
-   * A tempo the DJ tapped while listening. For a while it decides the rhythm
-   * and the octave, so a close call between two tempos settles at once, and
-   * a reading that agrees with it can lock sooner.
-   */
-  setHint(bpm: number | null) {
-    if (bpm === null || !Number.isFinite(bpm) || bpm < 40 || bpm > 250) {
-      this.hint = null;
-      return;
-    }
-    this.hint = bpm;
-    this.hintUntil = this.written + this.fps * HINT_SECONDS;
-    const shown = foldToRange(bpm, this.range);
-    // Show the tapped tempo straight away; the audio confirms or corrects it.
-    if (this.current === null || !nearOctave(this.current, bpm, 0.04)) {
-      this.current = shown;
-      this.displayed = Math.round(shown);
-      this.fromTaps = true;
-      this.history = [];
-      this.margins = [];
-      this.disagree = 0;
-      this.octaveDisagree = 0;
-    }
-  }
-
   private neural: number | null = null;
   private neuralUntil = 0;
-  private neuralIgnored = false;
+  /** Its tempo is exact enough to check decimals against. */
+  private neuralExact = false;
 
-  /**
-   * The neural beat tracker's tempo for the last few seconds. It steers the
-   * rhythm and octave like taps do (taps win), and is ignored for any
-   * reading where the audio clearly prefers another rhythm.
-   */
-  setNeural(bpm: number | null) {
-    if (bpm === null || !Number.isFinite(bpm) || bpm < 40 || bpm > 250) {
-      this.neural = null;
-      return;
-    }
-    this.neural = bpm;
-    this.neuralUntil = this.written + this.fps * NEURAL_SECONDS;
+  constructor(fps: number) {
+    this.fps = fps;
+    this.size = Math.ceil(fps * TEMPO_TUNING.windowSeconds);
   }
 
-  private activeHint() {
-    if (this.hint !== null && this.written > this.hintUntil) this.hint = null;
-    if (this.hint !== null) return this.hint;
-    if (this.neural !== null && this.written > this.neuralUntil) this.neural = null;
-    return this.neuralIgnored ? null : this.neural;
+  push(flux: number, rms: number, bands: number[] = [flux]) {
+    if (this.bands.length !== bands.length) {
+      this.bands = bands.map(() => new Float32Array(this.size));
+    }
+    const index = this.written % this.size;
+    for (let b = 0; b < bands.length; b += 1) this.bands[b][index] = bands[b];
+    this.written += 1;
+    this.quietFrames = rms < SILENCE_RMS ? this.quietFrames + 1 : 0;
+  }
+
+  reset() {
+    this.since = this.written;
+    this.quietFrames = 0;
+    this.clear();
+    this.hint = null;
+    this.neural = null;
+  }
+
+  private clear() {
+    this.current = null;
+    this.displayed = null;
+    this.locked = false;
+    this.fromTaps = false;
+    this.confidence = 0;
+    this.startOver();
+  }
+
+  /** Forgets the evidence but not the number. */
+  private startOver() {
+    this.locked = false;
+    this.candidates = [];
+    this.doubts = 0;
+    this.shifts = [];
+    this.octaveVotes = [];
   }
 
   /** Fold every reading into this range (null: choose the octave itself). */
   setRange(range: TempoRange | null) {
     this.range = range;
-    if (this.current !== null) {
-      this.current = foldToRange(this.current, range);
+    if (this.current !== null) this.show(this.current);
+  }
+
+  /**
+   * A tempo the DJ tapped while listening. For a while it decides the rhythm
+   * and the octave, and shows at once. The sound still has to back it.
+   */
+  setHint(bpm: number | null) {
+    this.hint = usable(bpm) ? bpm : null;
+    if (this.hint === null) return;
+    this.hintUntil = this.written + this.fps * HINT_SECONDS;
+    if (this.current === null || !within(this.current, this.hint, HINT_TOLERANCE)) {
+      this.startOver();
+      this.fromTaps = true;
+      this.backedAt = this.written;
+      this.displayed = null;
+      this.show(this.hint);
+    }
+  }
+
+  /** The neural tracker's latest answer, or null when it heard no beat. */
+  setNeural(answer: NeuralAnswer | null) {
+    this.neural =
+      answer && answer.confidence >= TEMPO_TUNING.neuralConfidence && usable(answer.bpm)
+        ? answer.bpm
+        : null;
+    this.neuralUntil = this.written + this.fps * TEMPO_TUNING.neuralSeconds;
+    this.neuralExact = (answer?.seconds ?? 0) >= EXACT_SECONDS;
+    if (this.neural !== null && this.locked && this.current !== null) {
+      this.voteOctave(this.neural / this.current);
+    }
+  }
+
+  /** Switches to half or double time once the neural tracker insists. */
+  private voteOctave(ratio: number) {
+    const wanted = [0.5, 2].find((m) => within(ratio, m, 0.03));
+    if (!wanted || this.range || this.hint !== null) {
+      this.octaveVotes = [];
+      return;
+    }
+    if (this.octaveVotes[0] !== wanted) this.octaveVotes = [];
+    this.octaveVotes.push(wanted);
+    if (this.octaveVotes.length >= OCTAVE_ANSWERS && this.current !== null) {
+      this.octaveVotes = [];
+      this.show(this.current * wanted);
+    }
+  }
+
+  private expire() {
+    if (this.hint !== null && this.written > this.hintUntil) this.hint = null;
+    if (this.neural !== null && this.written > this.neuralUntil) this.neural = null;
+  }
+
+  private show(bpm: number) {
+    this.current = foldToRange(bpm, this.range);
+    // The whole number waits for a clear move, so it does not flicker.
+    if (this.displayed === null || Math.abs(this.current - this.displayed) > 0.6) {
       this.displayed = Math.round(this.current);
     }
-    this.history = this.history.map((bpm) => foldToRange(bpm, range));
   }
 
-  constructor(fps: number) {
-    this.fps = fps;
-    this.buffer = new Float32Array(Math.ceil(fps * WINDOW_SECONDS));
+  /** The last `seconds` of this song, or null if there is not enough yet. */
+  private listen(seconds: number): Periodicity | null {
+    const count = Math.min(
+      Math.round(seconds * this.fps),
+      this.written - this.since,
+      this.size,
+    );
+    if (count < this.fps * TEMPO_TUNING.minSeconds) return null;
+    const start = this.written - count;
+    return new Periodicity(
+      this.bands.map((band) =>
+        Float32Array.from({ length: count }, (_, i) => band[(start + i) % this.size]),
+      ),
+      this.fps,
+    );
   }
 
-  push(flux: number, rms: number, bands?: number[]) {
-    const index = this.written % this.buffer.length;
-    this.buffer[index] = flux;
-    if (bands && bands.length >= 2) {
-      if (this.bandBuffers.length !== bands.length) {
-        this.bandBuffers = bands.map(
-          () => new Float32Array(this.buffer.length),
-        );
+  /**
+   * The repeats give the finest tempo when the drums are exact. Played by
+   * hand, they can favor one loose bar, so the beats set the limits.
+   */
+  private measure(sound: Periodicity, bpm: number) {
+    const measured = sound.refine(bpm);
+    if (this.neural === null || !this.neuralExact) return measured;
+    const octave = [0.25, 0.5, 1, 2, 4].find((m) => within(measured, this.neural! * m, 0.03));
+    if (!octave) return measured;
+    const beats = this.neural * octave;
+    return Math.min(beats * (1 + EXACT_SHARE), Math.max(beats * (1 - EXACT_SHARE), measured));
+  }
+
+  private usual = (bpm: number) =>
+    Math.exp(
+      -0.5 *
+        (Math.log2(bpm / TEMPO_TUNING.usualBpm) / TEMPO_TUNING.usualWidth) ** 2,
+    );
+
+  /** The best guess from this reading, or null when nothing is good enough. */
+  private find(sound: Periodicity): Candidate | null {
+    const t = TEMPO_TUNING;
+    const steer = this.hint ?? this.neural;
+    if (steer !== null) {
+      const share = this.hint !== null ? HINT_TOLERANCE : 0.03;
+      const heard = sound.near(steer, share);
+      const other = sound.best(this.usual, (bpm) => !related(bpm, heard.bpm, 0.04));
+      if (heard.score >= t.agreedScore && heard.score >= other.score * t.agreedShare) {
+        return { bpm: this.measure(sound, heard.bpm), score: heard.score, agreed: true };
       }
-      this.hasBands = true;
-      for (let b = 0; b < bands.length; b += 1) {
-        this.bandBuffers[b][index] = bands[b];
-      }
+      // Two methods that disagree are not an answer. Wrong taps are dropped.
+      if (this.hint === null) return null;
+      if (heard.score < other.score * t.agreedShare) this.hint = null;
     }
-    this.written += 1;
-    this.recentRms = this.recentRms * 0.98 + rms * 0.02;
-    if (rms < 0.004) this.quietFrames += 1;
-    else this.quietFrames = 0;
+    const heard = sound.best(this.usual);
+    if (heard.score < t.aloneScore) return null;
+    const other = sound.best(this.usual, (bpm) => !related(bpm, heard.bpm, 0.04));
+    if (heard.score < other.score * t.aloneShare) return null;
+    return { bpm: this.measure(sound, heard.bpm), score: heard.score, agreed: false };
   }
 
-  reset() {
-    this.buffer.fill(0);
-    this.bandBuffers.forEach((band) => band.fill(0));
-    this.hasBands = false;
-    this.written = 0;
-    this.quietFrames = 0;
-    this.recentRms = 0;
-    this.current = null;
-    this.displayed = null;
-    this.disagree = 0;
-    this.octaveDisagree = 0;
-    this.history = [];
-    this.margins = [];
-    this.lastConfidence = 0;
-    this.hint = null;
+  /** Collects readings until enough of them agree. */
+  private settle(sound: Periodicity) {
+    const t = TEMPO_TUNING;
+    const found = this.find(sound);
+    if (!found) {
+      this.candidates = [];
+      return;
+    }
+    if (this.candidates.some((c) => !within(c.bpm, found.bpm, t.same * 2))) {
+      this.candidates = [];
+    }
+    this.candidates.push(found);
+    const agreed = this.candidates.slice(-t.agreedReadings);
+    const enough =
+      (agreed.length === t.agreedReadings && agreed.every((c) => c.agreed)) ||
+      this.candidates.length >= t.aloneReadings;
+    const latest = this.candidates.slice(-t.agreedReadings).map((c) => c.bpm);
+    if (!enough || Math.max(...latest) / Math.min(...latest) - 1 > t.same) return;
+    this.startOver();
+    this.locked = true;
     this.fromTaps = false;
-    this.neural = null;
+    this.displayed = null;
+    this.backedAt = this.written;
+    this.confidence = found.score;
+    this.show(found.bpm);
   }
 
-  /** Most recent `count` frames, oldest first, with a local-mean threshold. */
-  private envelope(count: number, source: Float32Array = this.buffer) {
-    const size = source.length;
-    const n = Math.min(count, this.written, size);
-    const raw = new Float32Array(n);
-    const start = this.written - n;
-    for (let i = 0; i < n; i += 1) raw[i] = source[(start + i) % size];
+  /** Keeps a lock true: follows drift, and notices the next song. */
+  private follow(sound: Periodicity) {
+    const t = TEMPO_TUNING;
+    // Measured in the octave it was heard in, whatever the range shows.
+    const current = this.current!;
+    const recent = this.listen(
+      Math.max(t.recentSeconds, (t.recentBeats * 60) / current),
+    );
+    if (!recent) return;
+    const backing = recent.near(current, 0.04);
+    const other = recent.best(this.usual, (bpm) => !related(bpm, current, 0.05));
+    const against =
+      other.score > t.aloneScore && backing.score < other.score * t.agreedShare;
+    const disputed =
+      this.neural !== null && !related(this.neural, current, 0.04);
+    this.confidence = Math.max(0, backing.score);
 
-    const radius = Math.round(this.fps * 0.1);
-    const out = new Float32Array(n);
-    let windowSum = 0;
-    let lo = 0;
-    let hi = -1;
-    for (let i = 0; i < n; i += 1) {
-      while (hi < Math.min(n - 1, i + radius)) windowSum += raw[++hi];
-      while (lo < i - radius) windowSum -= raw[lo++];
-      const localMean = windowSum / (hi - lo + 1);
-      out[i] = Math.max(0, raw[i] - localMean);
+    if (backing.score >= t.agreedScore && !against && !disputed) {
+      this.doubts = 0;
+      this.backedAt = this.written;
+      this.track(sound, recent, backing.bpm);
+      return;
     }
-    return out;
+    if (against || disputed) this.doubts += 1;
+    const lost = this.written - this.backedAt > this.fps * t.holdSeconds;
+    if (this.doubts >= t.doubts || lost) this.newSong();
   }
 
-  private estimate(): RawEstimate | null {
-    if (this.written < this.fps * MIN_SECONDS) return null;
-    const o = this.envelope(this.buffer.length);
-    const zero = autocorrelate(o, 0);
-    if (zero <= 1e-9) return null;
-
-    // Each band's envelope, scaled by its own mean so a sparse band (hats)
-    // and a dense one (bass) weigh the same.
-    const bandEnvelopes: Float32Array[] = [];
-    const bandByIndex: Array<Float32Array | null> = this.bandBuffers.map(
-      () => null,
+  /** Follows a tempo that moves a little, or jumps to a close one. */
+  private track(sound: Periodicity, recent: Periodicity, heard: number) {
+    const t = TEMPO_TUNING;
+    const current = this.current!;
+    const now = recent.refine(heard);
+    // Loose playing moves the latest few beats around, so a new pace has to fit
+    // them clearly better, and the neural tracker must not object.
+    const moved =
+      !within(now, current, t.shift) &&
+      recent.score(now) > recent.score(current) * t.shiftShare &&
+      (this.neural === null || related(this.neural, now, 0.015));
+    if (!moved) {
+      this.shifts = [];
+      const steady = this.measure(sound, sound.near(current, 0.01).bpm);
+      if (within(steady, current, 0.015)) this.show(current + t.ease * (steady - current));
+      return;
+    }
+    if (this.shifts.some((bpm) => !within(bpm, now, t.same))) this.shifts = [];
+    this.shifts.push(now);
+    if (this.shifts.length < t.doubts) return;
+    this.shifts = [];
+    this.since = Math.max(
+      this.since,
+      this.written - Math.round(this.fps * t.recentSeconds),
     );
-    if (this.hasBands) {
-      this.bandBuffers.forEach((band, index) => {
-        const env = this.envelope(band.length, band);
-        let sum = 0;
-        for (const v of env) sum += v;
-        const mean = sum / Math.max(1, env.length);
-        if (mean > 1e-9) {
-          const normalized = env.map((v) => v / mean);
-          bandEnvelopes.push(normalized);
-          bandByIndex[index] = normalized;
-        }
-      });
-    }
-    if (!bandEnvelopes.length) bandEnvelopes.push(o);
-    const acfSources =
-      TEMPO_TUNING.acfPerBand && this.hasBands ? bandEnvelopes : [o];
-    const acfZero = acfSources.map((env) =>
-      Math.max(1e-9, autocorrelate(env, 0)),
-    );
-
-    const minLag = Math.floor((this.fps * 60) / MAX_BPM);
-    const maxLag = Math.ceil((this.fps * 60) / MIN_BPM);
-    let bestLag = -1;
-    let bestScore = -Infinity;
-    const scores = new Map<number, number>();
-    const scoreAt = (lag: number) => {
-      const cached = scores.get(lag);
-      if (cached !== undefined) return cached;
-      const bpm = (this.fps * 60) / lag;
-      const prior = Math.exp(
-        -0.5 *
-          (Math.log2(bpm / TEMPO_TUNING.priorCenter) /
-            TEMPO_TUNING.priorWidth) **
-            2,
-      );
-      // weights apply to 1, 2, 3 and 4 periods ahead.
-      let periodic = 0;
-      TEMPO_TUNING.weights.forEach((weight, index) => {
-        const multiple = lag * (index + 1);
-        if (weight !== 0 && multiple < o.length * 0.75) {
-          acfSources.forEach((env, b) => {
-            periodic += (weight * autocorrelate(env, multiple)) / acfZero[b];
-          });
-        }
-      });
-      const value = periodic * prior;
-      scores.set(lag, value);
-      periodicByLag.set(lag, periodic);
-      return value;
-    };
-    const periodicByLag = new Map<number, number>();
-    const periodicAt = (period: number) => {
-      const lag = Math.round(period);
-      scoreAt(lag);
-      return Math.max(1e-9, periodicByLag.get(lag) ?? 0);
-    };
-    for (let lag = minLag; lag <= maxLag; lag += 1) {
-      const score = scoreAt(lag);
-      if (score > bestScore) {
-        bestScore = score;
-        bestLag = lag;
-      }
-    }
-    if (bestLag < 0) return null;
-
-    let margin = Infinity;
-    if (TEMPO_TUNING.mode === "grid") {
-      // Local maxima of the periodicity score are the candidate tempos; their
-      // metrical relatives join so a 2/3 or 3/2 mistake can be corrected.
-      const peaks: Array<[number, number]> = [];
-      for (let lag = minLag + 1; lag < maxLag; lag += 1) {
-        const value = scoreAt(lag);
-        if (value > scoreAt(lag - 1) && value >= scoreAt(lag + 1)) {
-          peaks.push([lag, value]);
-        }
-      }
-      peaks.sort((a, b) => b[1] - a[1]);
-      const candidates = new Set<number>();
-      if (TEMPO_TUNING.fullSearchStep > 0) {
-        for (let p = minLag; p <= maxLag; p += TEMPO_TUNING.fullSearchStep) {
-          candidates.add(p);
-        }
-      }
-      for (const [lag] of peaks.slice(0, TEMPO_TUNING.candidates)) {
-        for (const ratio of TEMPO_TUNING.relatives) {
-          const related = lag * ratio;
-          if (related >= minLag && related <= maxLag) {
-            candidates.add(Math.round(related * 4) / 4);
-          }
-        }
-      }
-      const prior = (period: number) =>
-        Math.exp(
-          -0.5 *
-            (Math.log2(
-              (this.fps * 60) / period / TEMPO_TUNING.priorCenter,
-            ) /
-              TEMPO_TUNING.priorWidth) **
-              2,
-        );
-
-      // Stage 1: which rhythmic family (rules out 2/3 and 3/2 readings).
-      // Per band, the grid has to keep landing on the same instrument; a 3/2
-      // grid alternating kick and hat fits neither band well.
-      const familyEnvelopes = TEMPO_TUNING.familyPerBand ? bandEnvelopes : [o];
-      let family = bestLag;
-      let bestFit = -Infinity;
-      const familyFits: Array<[number, number]> = [];
-      const combine = (values: number[], best: number[]) => {
-        if (TEMPO_TUNING.familyCombine === "product") {
-          return values.reduce((acc, v) => acc * Math.max(1e-9, v), 1) **
-            (1 / values.length);
-        }
-        return values.reduce(
-          (acc, v, band) =>
-            acc +
-            (TEMPO_TUNING.familyCombine === "relative"
-              ? Math.max(1e-9, v) / best[band]
-              : v),
-          0,
-        );
-      };
-      const bandFitsAt = (period: number) =>
-        familyEnvelopes.map((env) =>
-          gridFit(env, period, TEMPO_TUNING.familyPenalty),
-        );
-      const weight = (period: number) =>
-        prior(period) ** TEMPO_TUNING.familyPriorPower *
-        periodicAt(period) ** TEMPO_TUNING.familyAcfPower;
-
-      // Coarse pass over all candidates.
-      const coarse = [...candidates].map((period) => ({
-        period,
-        bands: bandFitsAt(period),
-      }));
-      const bandBest = familyEnvelopes.map((_, band) =>
-        Math.max(1e-9, ...coarse.map((entry) => entry.bands[band])),
-      );
-      const scored = coarse
-        .map((entry) => ({
-          period: entry.period,
-          fit: combine(entry.bands, bandBest) * weight(entry.period),
-        }))
-        .sort((a, b) => b.fit - a.fit);
-
-      // Fine pass: candidates come from whole-frame lags, and a fraction of a
-      // frame adds up to several frames of drift across the window, which
-      // can sink the true beat. Tune the leaders in tenth-frame steps.
-      for (const entry of scored.slice(0, TEMPO_TUNING.refineTop)) {
-        for (let offset = -0.6; offset <= 0.6001; offset += 0.1) {
-          const period = entry.period + offset;
-          if (period < minLag || period > maxLag) continue;
-          const fit = combine(bandFitsAt(period), bandBest) * weight(period);
-          if (fit > entry.fit) {
-            entry.fit = fit;
-            entry.period = period;
-          }
-        }
-      }
-      // A tapped tempo picks between rhythms the audio finds close. If the
-      // audio clearly prefers a rhythm the taps do not match, the taps were
-      // off and are dropped.
-      let hint = this.activeHint();
-      const matchesHint = (period: number) =>
-        hint !== null &&
-        nearOctave((this.fps * 60) / period, hint, HINT_TOLERANCE);
-      if (hint !== null) {
-        let matching = 0;
-        let other = 0;
-        for (const { period, fit } of scored) {
-          if (matchesHint(period)) matching = Math.max(matching, fit);
-          else other = Math.max(other, fit);
-        }
-        if (matching * HINT_CONFLICT < other) {
-          // Wrong taps are dropped; the network is skipped for this reading.
-          if (this.hint !== null) this.hint = null;
-          else this.neuralIgnored = true;
-          hint = null;
-        }
-      }
-      const hintWeight = (period: number) =>
-        hint === null || matchesHint(period) ? 1 : HINT_MISMATCH;
-      for (const { period, fit: rawFit } of scored) {
-        const fit = rawFit * hintWeight(period);
-        familyFits.push([period, fit]);
-        if (fit > bestFit) {
-          bestFit = fit;
-          family = period;
-        }
-      }
-
-      // How clearly this rhythm won: compare with the best candidate that is
-      // not the same tempo or an octave of it.
-      const related = (a: number, b: number) =>
-        [0.5, 1, 2].some((m) => Math.abs(a / b - m) / m < 0.03);
-      const rival = familyFits
-        .filter(([period]) => !related(period, family))
-        .reduce((max, [, fit]) => Math.max(max, fit), 1e-9);
-      margin = bestFit / rival;
-      // The audio and the DJ agree on the rhythm: that is a clear winner.
-      if (this.hint !== null && hint !== null && hintWeight(family) === 1) {
-        margin = Math.max(margin, TEMPO_TUNING.lockMargin);
-      }
-
-      // Stage 2: half, normal or double time within that family. With a
-      // range set, the range decides instead (folded below).
-      let chosen = family;
-      let bestOctave = -Infinity;
-      const tappedOctave =
-        hint !== null && !this.range && hintWeight(family) === 1;
-      for (const ratio of this.range || tappedOctave ? [1] : [0.5, 1, 2]) {
-        const period = family * ratio;
-        if (period < minLag || period > maxLag) continue;
-        let fit =
-          gridFit(o, period, TEMPO_TUNING.octavePenalty) *
-          prior(period) ** TEMPO_TUNING.octavePriorPower;
-        const snareBand = bandByIndex[TEMPO_TUNING.backbeatBand] ?? null;
-        if (snareBand && TEMPO_TUNING.backbeatPower > 0) {
-          const share = onBeatShare(snareBand, period, bestPhase(o, period));
-          fit *= share ** TEMPO_TUNING.backbeatPower;
-        }
-        if (fit > bestOctave) {
-          bestOctave = fit;
-          chosen = period;
-        }
-      }
-      if (tappedOctave && hint !== null) {
-        // Use the octave the DJ tapped.
-        const bpm = (this.fps * 60) / chosen;
-        const octave = 2 ** Math.round(Math.log2(hint / bpm));
-        const period = chosen / octave;
-        if (period >= minLag && period <= maxLag) chosen = period;
-      }
-      bestLag = Math.round(chosen);
-    }
-
-    // Refine on the four-beat (or two-beat) multiple: the error shrinks with it.
-    const multiple = bestLag * 4 < o.length * 0.5 ? 4 : 2;
-    const target = bestLag * multiple;
-    let peakLag = target;
-    let peakValue = -Infinity;
-    for (let lag = target - multiple; lag <= target + multiple; lag += 1) {
-      const value = autocorrelate(o, lag);
-      if (value > peakValue) {
-        peakValue = value;
-        peakLag = lag;
-      }
-    }
-    const offset = parabolicPeak(
-      autocorrelate(o, peakLag - 1),
-      peakValue,
-      autocorrelate(o, peakLag + 1),
-    );
-    let periodFrames = (peakLag + offset) / multiple;
-    if (this.range) {
-      const bpm = (this.fps * 60) / periodFrames;
-      periodFrames *= bpm / foldToRange(bpm, this.range);
-    }
-    const confidence = Math.max(
-      0,
-      Math.min(1, autocorrelate(o, bestLag) / zero),
-    );
-
-    return {
-      bpm: (this.fps * 60) / periodFrames,
-      confidence,
-      periodFrames,
-      margin,
-    };
+    this.show(now);
   }
 
-  /** Frames since the last beat, from a comb over the recent envelope. */
-  private beatPhase(periodFrames: number) {
-    const o = this.envelope(Math.ceil(this.fps * PHASE_SECONDS));
-    const last = o.length - 1;
-    let bestPhase = 0;
-    let bestSum = -Infinity;
-    for (let phase = 0; phase < periodFrames; phase += 1) {
-      let sum = 0;
-      for (let k = 0; ; k += 1) {
-        const index = Math.round(last - phase - k * periodFrames);
-        if (index < 1) break;
-        // A small neighborhood keeps one-frame jitter from splitting the peak.
-        sum += o[index] + 0.5 * (o[index - 1] + (o[index + 1] ?? 0));
-      }
-      if (sum > bestSum) {
-        bestSum = sum;
-        bestPhase = phase;
-      }
-    }
-    return bestPhase;
+  private newSong() {
+    this.since = Math.max(
+      this.since,
+      this.written - Math.round(this.fps * TEMPO_TUNING.recentSeconds),
+    );
+    this.hint = null;
+    this.startOver();
+    this.backedAt = this.written;
   }
 
   analyze(): TempoReading {
-    const hasSignal = this.quietFrames < this.fps * 1.5;
-    if (!hasSignal && this.current !== null && this.quietFrames > this.fps * 6) {
-      this.current = null;
-      this.displayed = null;
-      this.history = [];
+    this.expire();
+    const hasSignal = this.quietFrames < this.fps * SILENCE_SECONDS;
+    if (!hasSignal) {
+      this.since = this.written;
+      this.startOver();
     }
-
-    this.neuralIgnored = false;
-    const raw = hasSignal ? this.estimate() : null;
-    const steer = this.activeHint();
-    // A reading that agrees with the taps or the network switches at once.
-    const steered =
-      raw !== null &&
-      steer !== null &&
-      nearOctave(raw.bpm, steer, HINT_TOLERANCE);
-    if (raw && raw.confidence >= 0.06) {
-      this.lastConfidence = raw.confidence;
-      if (this.current === null) {
-        this.current = raw.bpm;
-      } else {
-        const ratio = raw.bpm / this.current;
-        if (this.fromTaps && Math.abs(ratio - 1) < HINT_TOLERANCE + 0.01) {
-          // Taps are a few percent off; the first measurement replaces them.
-          this.current = raw.bpm;
-          this.displayed = Math.round(raw.bpm);
-          this.fromTaps = false;
-          this.disagree = 0;
-          this.octaveDisagree = 0;
-        } else if (Math.abs(ratio - 1) < 0.04) {
-          this.current = this.current * 0.65 + raw.bpm * 0.35;
-          this.disagree = 0;
-          this.octaveDisagree = 0;
-        } else if (
-          Math.abs(ratio - 2) < 0.08 ||
-          Math.abs(ratio - 0.5) < 0.03
-        ) {
-          // Half or double time is the same song. Switch only if it persists.
-          this.octaveDisagree += 1;
-          if (this.octaveDisagree >= (steered ? 2 : 8)) {
-            this.current = raw.bpm;
-            this.fromTaps = false;
-            this.history = [];
-            this.octaveDisagree = 0;
-          }
-        } else {
-          this.disagree += 1;
-          if (this.disagree >= (steered ? 2 : 3)) {
-            this.current = raw.bpm;
-            this.fromTaps = false;
-            this.history = [];
-            this.disagree = 0;
-          }
-        }
-      }
-      this.history.push(raw.bpm);
-      this.margins.push(raw.margin);
-      const keep = Math.max(6, TEMPO_TUNING.lockWindow);
-      if (this.history.length > keep) this.history.shift();
-      if (this.margins.length > keep) this.margins.shift();
-    } else if (raw) {
-      this.lastConfidence = raw.confidence;
+    const sound = hasSignal ? this.listen(TEMPO_TUNING.windowSeconds) : null;
+    if (sound) {
+      if (this.locked) this.follow(sound);
+      else this.settle(sound);
     }
-
-    const { lockConfidence, lockMargin } = TEMPO_TUNING;
-    // Only taps speed up the lock; the network steers but locks the usual way.
-    const hint = this.activeHint() === this.hint ? this.hint : null;
-    const hinted =
-      hint !== null &&
+    if (
+      !this.locked &&
       this.current !== null &&
-      nearOctave(this.current, hint, HINT_TOLERANCE);
-    const lockWindow = hinted ? HINT_LOCK_READINGS : TEMPO_TUNING.lockWindow;
-    const lockAgree = hinted ? HINT_LOCK_READINGS : TEMPO_TUNING.lockAgree;
-    const recent = this.history.slice(-lockWindow);
-    const agreeing =
-      recent.length >= lockWindow &&
-      this.current !== null &&
-      // Most recent readings agree, so one stray reading does not unlock.
-      recent.filter((value) => Math.abs(value - this.current!) <= 2).length >=
-        lockAgree;
-    const recentMargins = this.margins.slice(-lockWindow).sort((a, b) => a - b);
-    const typicalMargin = recentMargins.length
-      ? recentMargins[Math.floor(recentMargins.length / 2)]
-      : 0;
-    const locked =
-      hasSignal &&
-      !this.fromTaps &&
-      agreeing &&
-      this.lastConfidence >= lockConfidence &&
-      typicalMargin >= lockMargin;
-
-    if (this.current !== null) {
-      if (
-        this.displayed === null ||
-        Math.abs(this.current - this.displayed) > 0.6
-      ) {
-        this.displayed = Math.round(this.current);
-      }
+      this.written - this.backedAt > this.fps * FORGET_SECONDS &&
+      (!this.fromTaps || this.hint === null)
+    ) {
+      this.clear();
     }
-
-    let lastBeatAgoMs: number | null = null;
-    if (this.current !== null && hasSignal) {
-      const periodFrames = (this.fps * 60) / this.current;
-      lastBeatAgoMs = (this.beatPhase(periodFrames) / this.fps) * 1000;
-    }
-
     return {
       bpm: this.displayed,
       exactBpm: this.current,
-      locked,
-      confidence: this.lastConfidence,
+      locked: this.locked,
+      confidence: Math.min(1, this.confidence),
       hasSignal,
-      lastBeatAgoMs,
     };
   }
 }
@@ -821,6 +506,8 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.push = createOnsetDetector(sampleRate, options.processorOptions.hop);
+    // Four frames per message: every message wakes the analysis worker.
+    this.frames = [];
     // Frames go to the analysis worker once the page hands over its port.
     this.out = this.port;
     this.port.onmessage = (event) => {
@@ -837,7 +524,10 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
     if (channel) {
       for (let i = 0; i < channel.length; i += 1) {
         const result = this.push(channel[i]);
-        if (result) this.out.postMessage(result);
+        if (result && this.frames.push(result) === 4) {
+          this.out.postMessage(this.frames);
+          this.frames = [];
+        }
       }
       if (this.audioOut) {
         for (let i = 0; i < channel.length; i += 1) {

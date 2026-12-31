@@ -151,6 +151,11 @@ export default function Home() {
       : "BPM"
     : tapDisplayText;
 
+  // A number that cannot be trusted right now is grey.
+  const isGuess = listening
+    ? liveReading?.bpm != null && !isLiveLocked
+    : readingState === "measuring";
+
   const micNotice =
     live.status === "starting"
       ? "OPENING MIC"
@@ -186,6 +191,16 @@ export default function Home() {
     [playTap, tapTempo],
   );
 
+  const { resume: resumeLive, tapHint } = live;
+  const tapLive = useCallback(
+    (time: number, from?: Point) => {
+      resumeLive();
+      tapHint(time);
+      playTap(from);
+    },
+    [playTap, resumeLive, tapHint],
+  );
+
   const handleStagePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const isPrimaryMouseButton =
@@ -197,9 +212,7 @@ export default function Home() {
       const from = { x: event.clientX, y: event.clientY };
       if (micLive) {
         // The song keeps time now. Steady taps help it settle faster.
-        live.resume();
-        live.tapHint(eventTime(event.nativeEvent));
-        playTap(from);
+        tapLive(eventTime(event.nativeEvent), from);
         return;
       }
       if (
@@ -210,7 +223,7 @@ export default function Home() {
       }
       registerTap(eventTime(event.nativeEvent), from);
     },
-    [micLive, live, playTap, registerTap],
+    [micLive, tapLive, registerTap],
   );
 
   const resetTaps = useCallback(() => {
@@ -264,13 +277,17 @@ export default function Home() {
       if (event.code === "Space") {
         if (isInteractive) return;
         event.preventDefault();
-        if (!micLive) registerTap(eventTime(event));
+        if (micLive) {
+          tapLive(eventTime(event));
+        } else {
+          registerTap(eventTime(event));
+        }
       }
       if (event.code === "Escape") reset();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [micLive, registerTap, reset]);
+  }, [micLive, registerTap, reset, tapLive]);
 
   useEffect(() => {
     let cancelled = false;
@@ -406,7 +423,7 @@ export default function Home() {
             </div>
             <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
               <span
-                className={`bpm-value ${!listening && readingState === "measuring" ? "is-guess" : ""}`}
+                className={`bpm-value ${isGuess ? "is-guess" : ""}`}
               >
                 {displayText}
               </span>

@@ -8,7 +8,8 @@ import {
   LiveTempoTracker,
   TEMPO_RANGES,
   type TempoRange,
-  ONSET_HOP,
+  ANALYSIS_SECONDS,
+  onsetHop,
   type TempoReading,
 } from "./tempo-engine";
 import { FastSpectrum } from "./fast-spectrum";
@@ -22,7 +23,9 @@ const HINT_TAPS = 4;
 const HINT_MAX_ERROR = 0.05;
 /** With reduced motion on, the spectrum moves this often instead. */
 const CALM_FRAME_MS = 400;
-const ANALYSIS_MS = 500;
+const ANALYSIS_MS = ANALYSIS_SECONDS * 1000;
+/** A pause longer than this ends the song it interrupted. */
+const PAUSE_MS = 2000;
 const PREFERENCE_KEY = "tapbpm.listen";
 
 export type ListenStatus =
@@ -65,48 +68,50 @@ type TempoAnalysis = {
   stop: () => void;
 };
 
-/** Neural results below this confidence are not passed on. */
-const NEURAL_MIN_CONFIDENCE = 0.6;
-
 /**
- * Starts the neural beat tracker beside the tempo worker. It loads a 10 MB
- * model once (then cached), so readings work without it until it is ready;
- * if it cannot start, listening carries on without it.
+ * Starts loading the neural beat tracker, a 10 MB model that is saved after
+ * the first time. Called before the mic opens so neither waits for the other.
+ * If it cannot start, listening carries on without it.
  */
-function startNeural(worklet: AudioWorkletNode, tempo: Worker) {
+function loadNeural() {
   try {
     const neural = new Worker(new URL("./neural-worker.ts", import.meta.url), {
       type: "module",
     });
-    const audio = new MessageChannel();
-    const root = document.documentElement;
-    neural.onmessage = (event: MessageEvent<NeuralWorkerOut>) => {
-      const message = event.data;
-      if (message.type === "ready") root.dataset.neural = "ready";
-      else if (message.type === "error") root.dataset.neural = "error";
-      else if (message.type === "tempo") {
-        const { tempo: result, ms } = message;
-        root.dataset.neural = result
-          ? `${result.bpm.toFixed(1)} ${result.confidence.toFixed(2)} ${Math.round(ms)}ms`
-          : `none ${Math.round(ms)}ms`;
-        if (result && result.confidence >= NEURAL_MIN_CONFIDENCE) {
-          const steer: TempoWorkerIn = { type: "neural", bpm: result.bpm };
-          tempo.postMessage(steer);
-        }
-      }
-    };
-    const init: NeuralWorkerIn = {
-      type: "init",
-      sampleRate: worklet.context.sampleRate,
-      audioPort: audio.port2,
+    const load: NeuralWorkerIn = {
+      type: "load",
       base: new URL("/", window.location.href).href,
     };
-    neural.postMessage(init, [audio.port2]);
-    worklet.port.postMessage({ audioPort: audio.port1 }, [audio.port1]);
+    neural.postMessage(load);
     return neural;
   } catch {
     return null;
   }
+}
+
+/** Sends it the mic's sound, and its answers to the tempo worker. */
+function connectNeural(neural: Worker, worklet: AudioWorkletNode, tempo: Worker) {
+  const root = document.documentElement;
+  neural.onmessage = (event: MessageEvent<NeuralWorkerOut>) => {
+    const message = event.data;
+    if (message.type !== "tempo") {
+      root.dataset.neural = message.type;
+      return;
+    }
+    const { tempo: answer, ms } = message;
+    root.dataset.neural = answer
+      ? `${answer.bpm.toFixed(1)} ${answer.confidence.toFixed(2)} ${Math.round(ms)}ms`
+      : `none ${Math.round(ms)}ms`;
+    tempo.postMessage({ type: "neural", answer } satisfies TempoWorkerIn);
+  };
+  const audio = new MessageChannel();
+  const listen: NeuralWorkerIn = {
+    type: "listen",
+    sampleRate: worklet.context.sampleRate,
+    audioPort: audio.port2,
+  };
+  neural.postMessage(listen, [audio.port2]);
+  worklet.port.postMessage({ audioPort: audio.port1 }, [audio.port1]);
 }
 
 /**
@@ -115,6 +120,7 @@ function startNeural(worklet: AudioWorkletNode, tempo: Worker) {
  */
 function createTempoAnalysis(
   worklet: AudioWorkletNode,
+  neural: Worker | null,
   fps: number,
   range: TempoRange | null,
   onReading: (reading: TempoReading) => void,
@@ -124,13 +130,19 @@ function createTempoAnalysis(
       type: "module",
     });
     const channel = new MessageChannel();
+    let locked = false;
     worker.onmessage = (event: MessageEvent<TempoWorkerOut>) => {
-      onReading(event.data.reading);
+      const { reading } = event.data;
+      if (reading.locked !== locked) {
+        locked = reading.locked;
+        neural?.postMessage({ type: "locked", locked } satisfies NeuralWorkerIn);
+      }
+      onReading(reading);
     };
     const init: TempoWorkerIn = { type: "init", fps, range, port: channel.port2 };
     worker.postMessage(init, [channel.port2]);
     worklet.port.postMessage({ port: channel.port1 }, [channel.port1]);
-    const neural = startNeural(worklet, worker);
+    if (neural) connectNeural(neural, worklet, worker);
     return {
       setRange: (next) => worker.postMessage({ type: "range", range: next }),
       reset: () => {
@@ -144,10 +156,11 @@ function createTempoAnalysis(
       },
     };
   } catch {
+    neural?.terminate();
     const tracker = new LiveTempoTracker(fps);
     tracker.setRange(range);
-    worklet.port.onmessage = (event: MessageEvent<number[]>) => {
-      tracker.push(event.data[0], event.data[1], event.data.slice(2));
+    worklet.port.onmessage = (event: MessageEvent<number[][]>) => {
+      for (const [flux, rms, ...bands] of event.data) tracker.push(flux, rms, bands);
     };
     const report = () => onReading(tracker.analyze());
     const timer = window.setInterval(report, ANALYSIS_MS);
@@ -201,6 +214,7 @@ export function useLiveTempo() {
   const [needsGesture, setNeedsGesture] = useState(false);
   const sessionRef = useRef<Session | null>(null);
   const generationRef = useRef(0);
+  const startRef = useRef<(() => Promise<void>) | null>(null);
   const readingRef = useRef<TempoReading | null>(null);
   // Index into TEMPO_RANGES, remembered between visits like a mixer setting.
   const [rangeIndex, setRangeIndex] = useState(0);
@@ -253,6 +267,7 @@ export function useLiveTempo() {
     }
 
     setStatus("starting");
+    const neural = loadNeural();
     let stream: MediaStream;
     try {
       stream = await mediaDevices.getUserMedia({
@@ -265,6 +280,7 @@ export function useLiveTempo() {
         } as MediaTrackConstraints,
       });
     } catch (error) {
+      neural?.terminate();
       if (generation !== generationRef.current) return;
       const name = (error as DOMException | undefined)?.name;
       writePreference(false);
@@ -276,14 +292,29 @@ export function useLiveTempo() {
       return;
     }
 
-    if (generation !== generationRef.current) {
+    let context: AudioContext | null = null;
+    const abandon = () => {
+      neural?.terminate();
       stream.getTracks().forEach((track) => track.stop());
+      void context?.close().catch(() => undefined);
+    };
+    if (generation !== generationRef.current) {
+      abandon();
       return;
     }
 
-    let context: AudioContext;
+    let source: MediaStreamAudioSourceNode;
     try {
       context = new AudioContext({ latencyHint: "interactive" });
+      try {
+        source = context.createMediaStreamSource(stream);
+      } catch {
+        // Firefox wants the context to run at the mic's own rate.
+        const { sampleRate } = stream.getAudioTracks()[0].getSettings();
+        await context.close();
+        context = new AudioContext({ latencyHint: "interactive", sampleRate });
+        source = context.createMediaStreamSource(stream);
+      }
       const url = URL.createObjectURL(
         new Blob([buildOnsetWorkletSource()], {
           type: "application/javascript",
@@ -295,23 +326,25 @@ export function useLiveTempo() {
         URL.revokeObjectURL(url);
       }
     } catch {
-      stream.getTracks().forEach((track) => track.stop());
+      abandon();
       if (generation === generationRef.current) setStatus("error");
       return;
     }
 
     if (generation !== generationRef.current) {
-      stream.getTracks().forEach((track) => track.stop());
-      void context.close();
+      abandon();
       return;
     }
 
-    const source = context.createMediaStreamSource(stream);
+    const hop = onsetHop(context.sampleRate);
     const worklet = new AudioWorkletNode(context, "onset-flux", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
-      processorOptions: { hop: ONSET_HOP },
+      // Mixes both sides of a stereo input, so neither is missed.
+      channelCount: 1,
+      channelCountMode: "explicit",
+      processorOptions: { hop },
     });
     const sink = context.createGain();
     sink.gain.value = 0;
@@ -345,7 +378,8 @@ export function useLiveTempo() {
     };
     session.analysis = createTempoAnalysis(
       worklet,
-      context.sampleRate / ONSET_HOP,
+      neural,
+      context.sampleRate / hop,
       TEMPO_RANGES[rangeIndexRef.current].range,
       onReading,
     );
@@ -375,12 +409,32 @@ export function useLiveTempo() {
     };
     session.raf = requestAnimationFrame(frame);
 
+    // Unplugged, or taken by a call: open whichever mic is there now.
+    stream.getAudioTracks()[0].onended = () => {
+      if (sessionRef.current === session) void startRef.current?.();
+    };
+    let pausedAt = context.state === "running" ? null : performance.now();
+    context.onstatechange = () => {
+      if (sessionRef.current !== session) return;
+      const running = session.context.state === "running";
+      if (running && pausedAt !== null && performance.now() - pausedAt > PAUSE_MS) {
+        session.analysis.reset();
+      }
+      if (running) pausedAt = null;
+      else pausedAt ??= performance.now();
+      setNeedsGesture(!running && document.visibilityState === "visible");
+    };
+
     writePreference(true);
     setNeedsGesture(context.state !== "running");
     setReading(null);
     readingRef.current = null;
     setStatus("listening");
   }, [teardown]);
+
+  useEffect(() => {
+    startRef.current = start;
+  }, [start]);
 
   const resume = useCallback(() => {
     const context = sessionRef.current?.context;
