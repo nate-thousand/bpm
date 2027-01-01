@@ -18,11 +18,15 @@
   --neon-5: #00e5ff;
   --neon-6: #8a6bff;
 
-  /* Small words. Red is too close to its own grey for these. */
+  /* Pantone 14-4812 TCX Aqua Splash, for the aqua and splash looks. */
+  --aqua: #86ced1;
+
+  /* Small words. */
   --label: var(--text-3);
 }
 
-/* The four looks of Nah DJ, with its exact colors. color.js sets data-color.
+/* The five looks. White, paper and neon have the exact colors of Nah DJ.
+   color.js sets data-color.
    Black, white and the light and dark basics come from the design system. */
 [data-color="white"],
 [data-color="neon"] {
@@ -35,14 +39,24 @@
   --border: #c4c4c4;
 }
 
-[data-color="red"] {
-  --bg: #e10600;
-  --text-3: #ffd9d6;
-  --border: #ff7a72;
-  --border-strong: #ffd9d6;
-  --label: var(--text);
-  --accent-hover: #ffd9d6;
-  --accent-text: var(--bg);
+/* Blue on black. */
+[data-color="aqua"] {
+  --text: var(--aqua);
+  --text-3: #5f9294;
+  --border: #264244;
+  --border-strong: #4b7577;
+  --accent: var(--aqua);
+  --accent-hover: #aadee0;
+}
+
+/* Black on blue. */
+[data-color="splash"] {
+  --bg: var(--aqua);
+  --text-3: #2a4e50;
+  --border: #64a3a6;
+  --border-strong: #3a6b6e;
+  --accent-hover: #1d3637;
+  --accent-text: var(--aqua);
 }
 
 * { -webkit-tap-highlight-color: transparent; }

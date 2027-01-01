@@ -49,6 +49,6 @@ Nate went through these steps on his iPhone with the live app and reported that 
 - The mic stops in the background. It cannot listen with the screen locked.
 - iPhone may ask for the mic again on a later start.
 - No buzz on taps or locks.
-- The launch image is always the black one, also if you picked paper or red. Sideways starts and iPads have none.
-- The status bar stays black in every look. Apple reads that setting only once, and white text would vanish on paper.
+- The launch image is always the black one, also if you picked paper or splash. Sideways starts and iPads have none.
+- The status bar stays black in every look. Apple reads that setting only once, and white text would vanish on paper and splash.
 - iPhone may clear saved files when space is very low. The next start online brings them back.
