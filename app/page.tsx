@@ -10,6 +10,7 @@ import {
 } from "react";
 import { BeatStrip, type BeatStripHandle } from "./beat-strip";
 import { ColorIcon, MicIcon, MicOffIcon, ResetIcon, StopIcon } from "./icons";
+import { InstallApp } from "./install-app";
 import { readerState } from "./reader-state";
 import { changed, enter, hit, lockPulse, ripple } from "./tap-motion";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
@@ -218,7 +219,7 @@ export default function Home() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) return;
+      if (event.repeat || document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement | null;
       const isInteractive = target?.closest(
         "button, a, input, textarea, select, [contenteditable='true']",
@@ -327,6 +328,9 @@ export default function Home() {
 
         <header className="rail rail-top">
           <h1 className="reader-title">BPM Reader</h1>
+          <div>
+            <InstallApp quiet={now.key === "idle"} />
+          </div>
           <button
             className="btn btn-outline-primary btn-icon"
             type="button"

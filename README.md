@@ -26,4 +26,4 @@ React · TypeScript · Next.js · Vinext · Vite · Web Audio · WebGL 2
 
 ## Installing it on a phone
 
-BPM Reader can be added to a home screen and works with no connection. `app/manifest.ts` names the app, `public/sw.js` keeps the offline copy, and `app/register-offline.tsx` turns it on in production builds only. The microphone model is saved the first time someone uses the microphone. If `public/models` or `public/ort` changes, raise `VERSION` in `public/sw.js`.
+BPM Reader can be added to a home screen and works with no connection. How it works, what was checked and what an iPhone does not allow: `INSTALL.md`. If `public/models` or `public/ort` changes, change `MIC_CACHE` in `public/sw.js`.

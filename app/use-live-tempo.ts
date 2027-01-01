@@ -41,6 +41,8 @@ const FRAME_LEAD_MS = 8;
 const CLOCK_READS = 120;
 /** Beats heard this long before the lock still count. */
 const EARLY_MARK_MS = 3000;
+/** A mic that is back this long and still gives nothing is opened again. */
+const REVIVE_MS = 1200;
 /** Mics that report a delay longer than this are not believed. */
 const MAX_MIC_DELAY_S = 0.1;
 
@@ -469,8 +471,11 @@ export function useLiveTempo(onBeat: () => void) {
     session.raf = requestAnimationFrame(frame);
 
     // Unplugged, or taken by a call: open whichever mic is there now.
+    // In the background that would fail, so it waits for the return.
     stream.getAudioTracks()[0].onended = () => {
-      if (sessionRef.current === session) void startRef.current?.();
+      if (sessionRef.current === session && document.visibilityState === "visible") {
+        void startRef.current?.();
+      }
     };
     let pausedAt = context.state === "running" ? null : performance.now();
     context.onstatechange = () => {
@@ -500,13 +505,45 @@ export function useLiveTempo(onBeat: () => void) {
     startRef.current = start;
   }, [start]);
 
+  /**
+   * Carries on after the phone was locked, a call, or a visit to another app.
+   * iPhones take the mic from an installed app in the background, and can say
+   * it is running when no sound comes. So look, and open it again if needed.
+   */
+  const reviveTimerRef = useRef(0);
+  const revive = useCallback(() => {
+    const session = sessionRef.current;
+    if (!session) return;
+    const { context, mic } = session;
+    const track = session.stream.getAudioTracks()[0];
+    if (track.readyState === "ended") {
+      void startRef.current?.();
+      return;
+    }
+    const showState = () => {
+      if (sessionRef.current === session) setNeedsGesture(context.state !== "running");
+    };
+    // It can also wait forever, so nothing depends on it.
+    context.resume().then(showState, showState);
+    const from = context.currentTime;
+    window.clearTimeout(reviveTimerRef.current);
+    reviveTimerRef.current = window.setTimeout(() => {
+      if (sessionRef.current !== session || document.visibilityState !== "visible") return;
+      showState();
+      if (context.state !== "running") return;
+      const dead =
+        track.readyState === "ended" ||
+        track.muted ||
+        context.currentTime === from ||
+        mic.samples.every((sample) => sample === 0);
+      if (dead) void startRef.current?.();
+    }, REVIVE_MS);
+  }, []);
+
   const resume = useCallback(() => {
     const context = sessionRef.current?.context;
-    if (!context || context.state === "running") return;
-    void context.resume().then(() => {
-      setNeedsGesture(context.state !== "running");
-    });
-  }, []);
+    if (context && context.state !== "running") revive();
+  }, [revive]);
 
   const resetReading = useCallback(() => {
     sessionRef.current?.analysis.reset();
@@ -555,26 +592,20 @@ export function useLiveTempo(onBeat: () => void) {
       const context = sessionRef.current?.context;
       if (!context) return;
       if (document.visibilityState === "hidden") {
-        void context.suspend();
+        window.clearTimeout(reviveTimerRef.current);
+        void context.suspend().catch(() => undefined);
       } else {
-        void context.resume().then(() => {
-          setNeedsGesture(context.state !== "running");
-        });
+        revive();
       }
     };
-    const onGesture = () => {
-      const context = sessionRef.current?.context;
-      if (context && context.state === "suspended") {
-        void context.resume().then(() => {
-          setNeedsGesture(context.state !== "running");
-        });
-      }
-    };
+    // iPhones also have "interrupted", so anything but running counts.
+    const onGesture = () => resume();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pointerdown", onGesture, true);
     window.addEventListener("keydown", onGesture, true);
     return () => {
       window.clearTimeout(autoStart);
+      window.clearTimeout(reviveTimerRef.current);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointerdown", onGesture, true);
       window.removeEventListener("keydown", onGesture, true);

@@ -4,6 +4,7 @@ import "./design-system/tokens.css";
 import "./design-system/components.css";
 import "./design-system/additions.css";
 import "./globals.css";
+import { launchImages } from "./launch-images";
 import { RegisterOffline } from "./register-offline";
 
 // Only used where Helvetica Neue is missing, so it is not preloaded.
@@ -23,7 +24,14 @@ export const metadata: Metadata = {
     apple: "/icons/apple-touch-icon.png",
   },
   // A black status bar reads in every look.
-  appleWebApp: { capable: true, title: "BPM Reader", statusBarStyle: "black" },
+  appleWebApp: {
+    capable: true,
+    title: "BPM Reader",
+    statusBarStyle: "black",
+    startupImage: launchImages,
+  },
+  // Next writes only the newer name. Older iPhones need this one.
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 export const viewport: Viewport = {

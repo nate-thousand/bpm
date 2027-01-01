@@ -17,6 +17,8 @@
     // The design system knows light and dark. The rest is in globals.css.
     root.dataset.bsTheme = COLORS[at] === 'paper' ? 'light' : 'dark';
     root.dataset.color = COLORS[at];
+    // Dark or light from the very first frame, before the styles are here.
+    root.style.colorScheme = root.dataset.bsTheme;
   };
   window.nextColor = () => {
     at = (at + 1) % COLORS.length;
@@ -24,4 +26,16 @@
     apply();
   };
   apply();
+
+  // The browser may offer to install the app before React starts. Keep the
+  // offer for the Install button, so no bar pops up by itself.
+  const offer = (event) => {
+    window.installPrompt = event;
+    window.dispatchEvent(new Event('installchange'));
+  };
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    offer(event);
+  });
+  window.addEventListener('appinstalled', () => offer(null));
 })();

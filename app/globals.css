@@ -118,7 +118,10 @@ body {
   z-index: 2;
 }
 
-.rail-top { grid-template-columns: 1fr auto; }
+.rail-top {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-8);
+}
 
 .rail-bottom {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -436,6 +439,82 @@ body {
   transform: translateX(-50%);
 }
 
+/* ---------- install: the steps for an iPhone ---------- */
+
+.install-button {
+  padding-inline: var(--space-12);
+  white-space: nowrap;
+}
+
+.install-sheet {
+  width: min(100% - var(--space-32), 420px);
+  max-width: none;
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-32));
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  cursor: default;
+  touch-action: manipulation;
+}
+
+.install-sheet::backdrop { background: var(--scrim); }
+
+.install-sheet[open] { animation: install-in var(--dur-slow) var(--ease-out); }
+
+@keyframes install-in {
+  from { opacity: 0; transform: translateY(var(--space-12)); }
+}
+
+.install-content {
+  display: grid;
+  gap: var(--space-16);
+  padding: var(--space-24);
+}
+
+.install-steps {
+  display: grid;
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--type-16);
+  line-height: var(--leading-body);
+}
+
+.install-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.install-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-40);
+  aspect-ratio: 1;
+  border: 1px solid var(--border-strong);
+  font-size: var(--type-12);
+  font-weight: var(--weight-medium);
+}
+
+.install-note {
+  margin: 0;
+  color: var(--label);
+  font-size: var(--type-14);
+  line-height: var(--leading-body);
+}
+
+.install-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
 /* ---------- a phone on its side: number and picture side by side ---------- */
 
 @media (max-height: 500px) and (orientation: landscape) {
@@ -461,6 +540,10 @@ body {
   .readout { width: 42vw; }
 
   .is-listening .spectrum { align-self: stretch; }
+
+  .install-sheet { width: min(100% - var(--space-32), 640px); }
+  .install-content { gap: var(--space-12); padding: var(--space-16); }
+  .install-steps { grid-template-columns: 1fr 1fr; }
 }
 
 .sr-only {
@@ -478,6 +561,8 @@ body {
   .beat-dot { transition: none; }
 
   .rail .btn:active { transform: none; }
+
+  .install-sheet[open] { animation: none; }
 
   [data-color="neon"] .bpm-whole,
   [data-color="neon"] .bpm-whole::before { animation: none !important; }

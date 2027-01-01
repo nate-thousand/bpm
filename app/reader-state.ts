@@ -84,7 +84,7 @@ export function readerState(live: Live, tap: TapReading): ReaderState {
     case "starting":
       return state("opening", "OPENING MIC", "Allow the microphone if asked.");
     case "blocked":
-      return state("blocked", "MIC BLOCKED", "Allow it in your browser settings, or tap the beat.", "problem");
+      return state("blocked", "MIC BLOCKED", "Allow it in settings, or tap the beat.", "problem");
     case "unsupported":
       return state("unsupported", "MIC NOT SUPPORTED", "Use https and a current browser, or tap the beat.", "problem");
     case "error":

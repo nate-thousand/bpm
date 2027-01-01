@@ -5,10 +5,11 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 ## Status
 
 - **Now:** the tempo engine is rebuilt (2026-12-31): fewer wrong locks, faster, 40 to 240 BPM. Numbers and limits in `bench/REPORT.md`. Live. A locked number also holds still on hand-played songs. A second pass that slows the last creeping is live too (`95fddd3`).
-- **Waiting to go live:** the design pass (2026-12-31): bigger number, dots on the beat, a clear screen for every state. Decisions, checks and limits in `DESIGN.md`.
+- **Waiting to go live:** full install support (2026-12-31): an Install app button, iPhone launch images, offline mic, updates without reinstalling, mic recovery. See `INSTALL.md`.
+- **Live since 2026-12-31:** the design pass (`866baf5`). See `DESIGN.md`.
 - **Done before:** Phases 1 to 3 (2026-12-29): the name, design system, new tap math and large spectrum.
 - **Released:** it replaces the old app at bpm-ten.vercel.app. Nate chose to go live before the phone check.
-- **Next:** the phone check, on the live app.
+- **Next:** the phone check, on the live app: the five steps in `INSTALL.md`.
 - **Blocked:** nothing.
 - **Last reviewed:** 2026-12-31
 
