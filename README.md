@@ -2,7 +2,7 @@
 
 Find the tempo of any song. Tap along, or let the microphone listen.
 
-**[Open the live app](https://bpm-ten.vercel.app/)**
+**[Open the live app](https://tapsabbath.app/)**
 
 The plan and what was measured are in `ROADMAP.md`.
 
