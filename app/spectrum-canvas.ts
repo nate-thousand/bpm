@@ -16,6 +16,8 @@ export class SpectrumCanvas {
   private color = "";
   private neon = false;
   private scale = 1;
+  /** Only the base line is on screen, so silence needs no drawing. */
+  private flat = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.context = canvas.getContext("2d");
@@ -38,6 +40,10 @@ export class SpectrumCanvas {
     const { context, canvas, scale } = this;
     if (!context) return;
     const { width, height } = canvas;
+    const low = (2 * scale) / height;
+    const flat = meter.levels.every((level) => level <= low);
+    if (flat && this.flat && !this.neon) return;
+    this.flat = flat;
     context.clearRect(0, 0, width, height);
     context.fillStyle = this.neon ? this.rainbow(context, width) : this.color;
     const line = Math.round(2 * scale);
@@ -58,12 +64,14 @@ export class SpectrumCanvas {
     this.scale = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(clientWidth * this.scale);
     this.canvas.height = Math.round(clientHeight * this.scale);
+    this.flat = false;
     this.bars = clientWidth >= WIDE_PX ? WIDE_BARS : PHONE_BARS;
   }
 
   private readColor() {
     this.color = getComputedStyle(this.canvas).color;
     this.neon = isNeon();
+    this.flat = false;
   }
 
   private rainbow(context: CanvasRenderingContext2D, width: number) {

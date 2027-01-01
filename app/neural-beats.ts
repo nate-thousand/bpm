@@ -357,3 +357,35 @@ function evenBeats(logits: Float32Array, fps: number): NeuralTempo | null {
     seconds: logits.length / fps,
   };
 }
+
+/** Seconds of sound the beat's position is read from. */
+const PHASE_SECONDS = 5;
+
+/**
+ * Where the beats fall, for a tempo that is already known: slides an even row
+ * of beats along the latest sound and keeps the place that fits best. Returns
+ * how many frames before the end the last beat was, and how well the row fits
+ * (0 to 1).
+ */
+export function beatPhase(logits: Float32Array, bpm: number, fps = NEURAL_FPS) {
+  const period = (60 * fps) / bpm;
+  const last = logits.length - 1;
+  const reach = Math.min(last, PHASE_SECONDS * fps);
+  if (!(period > 1) || reach < period * 4) return null;
+  const likely = (at: number) => {
+    const i = Math.floor(at);
+    const p = (k: number) => 1 / (1 + Math.exp(-logits[Math.min(last, k)]));
+    return p(i) + (p(i + 1) - p(i)) * (at - i);
+  };
+  let best = { framesAgo: 0, fit: 0 };
+  for (let ago = 0; ago < period; ago += 0.25) {
+    let sum = 0;
+    let count = 0;
+    for (let at = last - ago; at >= last - reach; at -= period) {
+      sum += likely(at);
+      count += 1;
+    }
+    if (sum / count > best.fit) best = { framesAgo: ago, fit: sum / count };
+  }
+  return best;
+}

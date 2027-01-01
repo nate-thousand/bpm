@@ -8,33 +8,32 @@ import {
   useRef,
   useState,
 } from "react";
-import { ColorIcon, MicIcon, ResetIcon } from "./icons";
-import { enter, hit, lockPulse, ripple } from "./tap-motion";
+import { BeatStrip, type BeatStripHandle } from "./beat-strip";
+import { ColorIcon, MicIcon, MicOffIcon, ResetIcon, StopIcon } from "./icons";
+import { readerState } from "./reader-state";
+import { changed, enter, hit, lockPulse, ripple } from "./tap-motion";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
 import { SPECTRUM_MARKS, spectrumPosition } from "./spectrum";
 import { WaterCanvas } from "./water-canvas";
 import { useLiveTempo } from "./use-live-tempo";
+import { useWakeLock } from "./use-wake-lock";
 
-const DOT_COUNT = 8;
 /** Ripples that can be on screen at once. */
 const RIPPLE_COUNT = 4;
-/** Taps before a reading is more than a first guess. */
-const SETTLING_TAPS = 5;
+/** Vibration, in ms, where the phone can. */
+const TAP_BUZZ = 6;
+const LOCK_BUZZ = 18;
 
-type ReadingState = "ready" | "measuring" | "stabilizing" | "locked";
 type ScreenState = "start" | "first" | "live" | "result";
 type ColorWindow = Window & {
   /** Set by public/color.js. */
   nextColor?: () => void;
 };
 type Point = { x: number; y: number };
-type WakeLockSentinel = {
-  release: () => Promise<void>;
-  addEventListener: (
-    type: "release",
-    listener: () => void,
-  ) => void;
-};
+/** A short buzz under the finger. Does nothing where there is no motor. */
+function buzz(ms: number) {
+  navigator.vibrate?.(ms);
+}
 
 /**
  * When the finger landed or the key went down, not when React got to it.
@@ -49,7 +48,6 @@ function eventTime(event: Event) {
 export default function Home() {
   const [tapTempo] = useState(() => new TapTempo());
   const [tapReading, setTapReading] = useState(EMPTY_TAP_READING);
-  const [pulse, setPulse] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const recordRef = useRef<HTMLDivElement>(null);
   const waveRefs = useRef<Array<HTMLSpanElement | null>>([]);
@@ -58,21 +56,12 @@ export default function Home() {
   const waterCanvasRef = useRef<HTMLCanvasElement>(null);
   const waterRef = useRef<WaterCanvas | null>(null);
   const bpmRef = useRef<HTMLDivElement>(null);
-  const timingRef = useRef<HTMLElement>(null);
-  const resetRef = useRef<HTMLButtonElement>(null);
+  const numberRef = useRef<HTMLSpanElement>(null);
+  const stripRef = useRef<BeatStripHandle>(null);
+  const spectrumRef = useRef<HTMLDivElement>(null);
   const previousScreenRef = useRef<ScreenState>("start");
-  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const isTapLocked = tapReading.locked;
-  const readingState: ReadingState =
-    tapReading.taps === 0
-      ? "ready"
-      : isTapLocked
-        ? "locked"
-        : tapReading.taps < SETTLING_TAPS
-          ? "measuring"
-          : "stabilizing";
-
   const tapScreenState: ScreenState =
     tapReading.taps === 0
       ? "start"
@@ -81,20 +70,6 @@ export default function Home() {
         : isTapLocked
           ? "result"
           : "live";
-
-  const tapDisplayText =
-    tapReading.bpm === null
-      ? "BPM"
-      : tapReading.precise
-        ? tapReading.bpm.toFixed(1)
-        : String(Math.round(tapReading.bpm));
-
-  const tapStatusMeta = {
-    ready: "TAP",
-    measuring: tapReading.bpm === null ? "KEEP TAPPING" : "MEASURING",
-    stabilizing: "STABILIZING",
-    locked: "BPM LOCKED",
-  }[readingState];
 
   const sendRipple = useCallback((from?: Point, strength?: "tap" | "lock") => {
     const wave = waveRefs.current[nextWaveRef.current % RIPPLE_COUNT];
@@ -128,11 +103,16 @@ export default function Home() {
     [sendRipple],
   );
 
-  const { attachSpectrum, ...live } = useLiveTempo();
+  const onBeat = useCallback(() => {
+    // Eight moving lamps are motion too.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    stripRef.current?.step();
+  }, []);
+  const { attachSpectrum, ...live } = useLiveTempo(onBeat);
+  useWakeLock();
   // Tap mode stays fully usable until the mic is actually live, since a
   // permission prompt can sit unanswered.
   const listening = live.status === "listening";
-  const micLive = listening;
   const liveReading = live.reading;
   const isLiveLocked = listening && Boolean(liveReading?.locked);
   const isLocked = listening ? isLiveLocked : isTapLocked;
@@ -145,48 +125,23 @@ export default function Home() {
         : "first"
     : tapScreenState;
 
-  const displayText = listening
-    ? liveReading?.bpm != null
-      ? String(liveReading.bpm)
-      : "BPM"
-    : tapDisplayText;
+  const shown = listening ? (liveReading?.bpm ?? null) : tapReading.bpm;
+  const precise = !listening && tapReading.precise;
+  const [whole, decimal] =
+    shown === null ? ["BPM"] : precise ? shown.toFixed(1).split(".") : [String(Math.round(shown))];
 
-  // A number that cannot be trusted right now is grey.
-  const isGuess = listening
-    ? liveReading?.bpm != null && !isLiveLocked
-    : readingState === "measuring";
-
-  const micNotice =
-    live.status === "starting"
-      ? "OPENING MIC"
-      : live.status === "blocked"
-        ? "MIC BLOCKED"
-        : live.status === "unsupported"
-          ? "MIC NEEDS HTTPS"
-          : live.status === "error"
-            ? "MIC UNAVAILABLE"
-            : null;
-
-  const statusMeta = listening
-    ? live.needsGesture
-      ? "TAP TO LISTEN"
-      : liveReading && !liveReading.hasSignal
-        ? "NO SIGNAL"
-        : isLiveLocked
-          ? "BPM LOCKED"
-          : "LISTENING"
-    : tapScreenState === "start" && micNotice
-      ? micNotice
-      : tapStatusMeta;
+  const now = readerState(live, tapReading);
+  // Until the number can be trusted it is grey, and the label says why.
+  const isGuess = shown === null ? now.key !== "idle" : !isLocked && now.key !== "stabilizing";
 
   const registerTap = useCallback(
     (time: number, from?: Point) => {
       const reading = tapTempo.tap(time);
       playTap(from);
       setTapReading(reading);
-      if (reading.result !== "ignored") {
-        setPulse((value) => (reading.taps === 1 ? 1 : value + 1));
-      }
+      if (reading.result === "ignored") return;
+      if (reading.taps === 1) stripRef.current?.clear();
+      stripRef.current?.step();
     },
     [playTap, tapTempo],
   );
@@ -210,26 +165,21 @@ export default function Home() {
 
       event.preventDefault();
       const from = { x: event.clientX, y: event.clientY };
-      if (micLive) {
+      if (event.pointerType === "touch") buzz(TAP_BUZZ);
+      if (listening) {
         // The song keeps time now. Steady taps help it settle faster.
         tapLive(eventTime(event.nativeEvent), from);
         return;
       }
-      if (
-        event.pointerType === "touch" &&
-        typeof navigator.vibrate === "function"
-      ) {
-        navigator.vibrate(6);
-      }
       registerTap(eventTime(event.nativeEvent), from);
     },
-    [micLive, tapLive, registerTap],
+    [listening, tapLive, registerTap],
   );
 
   const resetTaps = useCallback(() => {
     tapTempo.reset();
     setTapReading(EMPTY_TAP_READING);
-    setPulse(0);
+    stripRef.current?.clear();
   }, [tapTempo]);
 
   const { resetReading: resetLiveReading } = live;
@@ -276,7 +226,7 @@ export default function Home() {
       if (event.code === "Space") {
         if (isInteractive) return;
         event.preventDefault();
-        if (micLive) {
+        if (listening) {
           tapLive(eventTime(event));
         } else {
           registerTap(eventTime(event));
@@ -286,71 +236,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [micLive, registerTap, reset, tapLive]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const releaseWakeLock = async () => {
-      const current = wakeLockRef.current;
-      wakeLockRef.current = null;
-      if (!current) return;
-      try {
-        await current.release();
-      } catch {
-        // Unsupported or already released.
-      }
-    };
-
-    const requestWakeLock = async () => {
-      if (cancelled || document.visibilityState !== "visible") return;
-      const wakeLockApi = (
-        navigator as Navigator & {
-          wakeLock?: {
-            request: (type: "screen") => Promise<WakeLockSentinel>;
-          };
-        }
-      ).wakeLock;
-      if (!wakeLockApi?.request) return;
-
-      try {
-        const sentinel = await wakeLockApi.request("screen");
-        if (cancelled || document.visibilityState !== "visible") {
-          await sentinel.release().catch(() => undefined);
-          return;
-        }
-        wakeLockRef.current = sentinel;
-        sentinel.addEventListener("release", () => {
-          if (wakeLockRef.current === sentinel) {
-            wakeLockRef.current = null;
-          }
-        });
-      } catch {
-        // Permission denied or unsupported in this context.
-      }
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void requestWakeLock();
-      } else {
-        void releaseWakeLock();
-      }
-    };
-
-    void requestWakeLock();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      void releaseWakeLock();
-    };
-  }, []);
-
-  const activeDot = pulse ? pulse % DOT_COUNT : -1;
-  const nextDot = pulse ? (activeDot + 1) % DOT_COUNT : 0;
-  const trailLength = Math.min(4, pulse);
+  }, [listening, registerTap, reset, tapLive]);
 
   useLayoutEffect(() => {
     const canvas = waterCanvasRef.current;
@@ -371,147 +257,157 @@ export default function Home() {
     previousScreenRef.current = screenState;
     if (previousScreen === screenState) return;
 
-    if (screenState === "start") {
-      for (const part of [recordRef.current, bpmRef.current]) {
-        if (part) enter(part);
-      }
-    }
-    if (screenState === "first" && timingRef.current) enter(timingRef.current);
     if (screenState === "result") {
       if (recordRef.current) lockPulse(recordRef.current);
       sendRipple(undefined, "lock");
-      if (resetRef.current) enter(resetRef.current);
+      buzz(LOCK_BUZZ);
     }
   }, [screenState, sendRipple]);
+
+  // The mic screen and the record take turns.
+  const wasListeningRef = useRef(false);
+  useLayoutEffect(() => {
+    if (wasListeningRef.current === listening) return;
+    wasListeningRef.current = listening;
+    stripRef.current?.clear();
+    const arrived = listening ? spectrumRef.current : recordRef.current;
+    if (arrived) enter(arrived);
+  }, [listening]);
+
+  // No lock, no beat to show.
+  useLayoutEffect(() => {
+    if (listening && !isLiveLocked) stripRef.current?.clear();
+  }, [listening, isLiveLocked]);
+
+  // A locked number that moves by itself gets one soft blink.
+  const lockedNumber = listening && isLocked ? whole : null;
+  const lastLockedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const last = lastLockedRef.current;
+    lastLockedRef.current = lockedNumber;
+    if (last && lockedNumber && last !== lockedNumber && numberRef.current) {
+      changed(numberRef.current);
+    }
+  }, [lockedNumber]);
 
   // After the movement above has started, so the water follows it.
   useLayoutEffect(() => {
     waterRef.current?.wake();
   }, [tapReading, screenState]);
 
+  const micOn = live.listening;
+  const micFailed = now.tone === "problem";
+  const micLabel = live.status === "starting" ? "Cancel" : micOn ? "Stop" : micFailed ? "Try again" : "Listen";
+  const hold = (event: ReactPointerEvent) => event.stopPropagation();
+
   return (
-    <main id="main" className={`reader ${listening ? "is-listening" : ""}`}>
-        <div
-          ref={stageRef}
-          className={`tap-stage screen-${screenState}`}
-          data-testid="tap-stage"
-          role="group"
-          tabIndex={0}
-          aria-label="Tap tempo input. Tap anywhere on this surface or press the Space bar."
-          onPointerDown={handleStagePointerDown}
-          onContextMenu={(event) => event.preventDefault()}
-        >
-          {Array.from({ length: RIPPLE_COUNT }, (_, index) => (
-            <span
-              ref={(node) => {
-                waveRefs.current[index] = node;
-              }}
-              key={index}
-              className="wave"
-              aria-hidden="true"
-            />
-          ))}
-          <canvas ref={waterCanvasRef} className="water" aria-hidden="true" hidden />
+    <main id="main" className="reader">
+      <div
+        ref={stageRef}
+        className={`tap-stage screen-${screenState} ${listening ? "is-listening" : ""}`}
+        data-testid="tap-stage"
+        data-state={now.key}
+        role="group"
+        tabIndex={0}
+        aria-label="Tap tempo input. Tap anywhere on this surface or press the Space bar."
+        onPointerDown={handleStagePointerDown}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {Array.from({ length: RIPPLE_COUNT }, (_, index) => (
+          <span
+            ref={(node) => {
+              waveRefs.current[index] = node;
+            }}
+            key={index}
+            className="wave"
+            aria-hidden="true"
+          />
+        ))}
+        <canvas ref={waterCanvasRef} className="water" aria-hidden="true" hidden />
+
+        <header className="rail rail-top">
           <h1 className="reader-title">BPM Reader</h1>
-          <div className="reading" aria-live="polite">
-            <span className={`state sr-only state-${readingState}`}>
-              {readingState}
-            </span>
-            <div ref={recordRef} className={`record record-${readingState}`}>
-              <span ref={spindleRef} className="spindle" aria-hidden="true" />
-            </div>
-            <div ref={bpmRef} className={`bpm bpm-${screenState}`}>
-              <span
-                className={`bpm-value ${isGuess ? "is-guess" : ""}`}
-                data-text={displayText}
-              >
-                {displayText}
-              </span>
-              <span
-                className={`bpm-meta bpm-meta-${screenState}`}
-              >
-                {statusMeta}
-              </span>
-            </div>
+          <button
+            className="btn btn-outline-primary btn-icon"
+            type="button"
+            aria-label="Change color"
+            onPointerDown={hold}
+            onClick={nextColor}
+          >
+            <ColorIcon />
+          </button>
+        </header>
+
+        <div className="face">
+          <div ref={recordRef} className={`record record-${now.key}`} aria-hidden="true">
+            <span ref={spindleRef} className="spindle" />
           </div>
 
-          {!listening &&
-            (screenState === "first" || screenState === "live") && (
-            <section
-              ref={timingRef}
-              className="timing"
-              aria-label="Tap timing sequence"
-            >
-              <div
-                className="timing-line"
-                aria-hidden="true"
-              >
-                {Array.from({ length: DOT_COUNT }, (_, index) => {
-                  const trailDistance = pulse
-                    ? (activeDot - index + DOT_COUNT) % DOT_COUNT
-                    : 0;
-                  const trailClass =
-                    trailDistance > 0 && trailDistance <= trailLength
-                      ? `is-trail trail-${trailDistance}`
-                      : "";
+          <div className="readout">
+            <div ref={bpmRef} className={`bpm ${isGuess ? "is-guess" : ""} ${shown === null ? "is-word" : ""}`}>
+              <span ref={numberRef} className={`bpm-value ${decimal ? "has-decimal" : ""}`}>
+                <span className="bpm-whole" data-text={whole}>
+                  {whole}
+                </span>
+                {decimal && <span className="bpm-decimal">.{decimal}</span>}
+              </span>
+            </div>
+            <BeatStrip ref={stripRef} />
+            <p className={`state-label tone-${now.tone}`}>
+              {micFailed ? <MicOffIcon /> : <span className="lamp" aria-hidden="true" />}
+              {now.label}
+            </p>
+            <p className="state-hint">{now.hint}</p>
+          </div>
 
-                  return (
-                    <span
-                      key={index}
-                      className={`timing-dot ${index === activeDot ? "is-tap" : ""} ${
-                        index === nextDot ? "is-next" : ""
-                      } ${trailClass}`}
-                    />
-                  );
-                })}
+          {listening && (
+            <div ref={spectrumRef} className="spectrum" aria-hidden="true">
+              <div className="spectrum-screen">
+                <canvas ref={attachSpectrum} className="spectrum-canvas" />
               </div>
-            </section>
+              <div className="spectrum-marks">
+                {SPECTRUM_MARKS.map(({ hz, label }) => (
+                  <span key={hz} style={{ left: `${spectrumPosition(hz) * 100}%` }}>
+                    {label}
+                  </span>
+                ))}
+              </div>
+            </div>
           )}
+        </div>
 
-          <div
-            className="controls"
-          >
-            <button
-              className="btn btn-outline-primary btn-icon"
-              type="button"
-              aria-label="Change color"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={nextColor}
-            >
-              <ColorIcon />
-            </button>
-            <button
-              className={`btn btn-icon ${live.listening ? "btn-primary" : "btn-outline-primary"}`}
-              type="button"
-              aria-pressed={live.listening}
-              aria-label={
-                listening
-                  ? "Stop listening through the microphone"
-                  : "Listen through the microphone for live BPM"
-              }
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={handleMicToggle}
-            >
-              <MicIcon />
-            </button>
+        {/* Three fixed places, so the middle button never moves. */}
+        <div className="rail rail-bottom">
+          <div>
             {listening && (
               <button
                 className="btn btn-outline-primary range-button"
                 type="button"
-                aria-label={`Tempo range ${live.rangeLabel === "AUTO" ? "automatic" : `${live.rangeLabel} BPM`}. Tap to change.`}
-                onPointerDown={(event) => event.stopPropagation()}
+                aria-label={`Tempo range ${live.rangeLabel === "AUTO" ? "automatic" : `${live.rangeLabel} BPM`}. Press to change.`}
+                onPointerDown={hold}
                 onClick={live.cycleRange}
               >
                 {live.rangeLabel}
               </button>
             )}
-            {isLocked && (
+          </div>
+          <button
+            className={`btn mic-button ${micOn ? "btn-outline-primary" : "btn-primary"}`}
+            type="button"
+            aria-label={micOn ? `${micLabel} listening through the microphone` : `${micLabel}: find the BPM through the microphone`}
+            onPointerDown={hold}
+            onClick={handleMicToggle}
+          >
+            {micOn ? <StopIcon /> : <MicIcon />}
+            {micLabel}
+          </button>
+          <div>
+            {(shown !== null || tapReading.taps > 0) && (
               <button
-                ref={resetRef}
                 className="btn btn-outline-primary btn-icon"
                 type="button"
                 aria-label="Reset BPM reading"
-                onPointerDown={(event) => event.stopPropagation()}
+                onPointerDown={hold}
                 onClick={reset}
               >
                 <ResetIcon />
@@ -519,18 +415,12 @@ export default function Home() {
             )}
           </div>
         </div>
-      {listening && (
-        <div className="spectrum" aria-hidden="true">
-          <canvas ref={attachSpectrum} className="spectrum-canvas" />
-          <div className="spectrum-marks">
-            {SPECTRUM_MARKS.map(({ hz, label }) => (
-              <span key={hz} style={{ left: `${spectrumPosition(hz) * 100}%` }}>
-                {label}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+
+        {/* Read aloud: each new state, and the number once it can be trusted. */}
+        <p className="sr-only" aria-live="polite">
+          {isLocked && shown !== null ? `${Math.round(shown)} BPM, locked` : `${now.label}. ${now.hint}`}
+        </p>
+      </div>
     </main>
   );
 }

@@ -25,7 +25,7 @@ test("server-renders the BPM product", async () => {
   assert.doesNotMatch(html, /signal.?9|tap bpm/i);
   assert.match(html, /Tap tempo input/i);
   assert.match(html, /aria-live="polite"/i);
-  assert.match(html, />TAP</);
+  assert.match(html, /TAP THE BEAT/);
   assert.doesNotMatch(html, /Your site is taking shape|Building your site|codex-preview/i);
 });
 

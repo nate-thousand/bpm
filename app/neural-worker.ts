@@ -7,13 +7,18 @@
 
 import * as ort from "onnxruntime-web/wasm";
 import {
+  beatPhase,
   LogMelStream,
+  NEURAL_FFT,
   NEURAL_FPS,
+  NEURAL_HOP,
   NEURAL_MELS,
+  NEURAL_RATE,
   Resampler,
   tempoFromBeatLogits,
   type NeuralTempo,
 } from "./neural-beats";
+import type { BeatMark } from "./beat-clock";
 import { NEURAL_START } from "./tempo-engine";
 
 export type NeuralWorkerIn =
@@ -26,7 +31,7 @@ export type NeuralWorkerIn =
 
 export type NeuralWorkerOut =
   | { type: "ready" }
-  | { type: "tempo"; tempo: NeuralTempo | null; ms: number }
+  | { type: "tempo"; tempo: NeuralTempo | null; ms: number; beat: BeatMark | null }
   | { type: "error"; message: string };
 
 const TICK_MS = 250;
@@ -44,6 +49,15 @@ let busy = false;
 let lastRunTotal = 0;
 let lastRunMs = 0;
 let locked = false;
+/** Seconds of sound heard, and heard before the last reset. */
+let heard = 0;
+let heardBefore = 0;
+/** When the first sample was played, on the audio clock, in seconds. */
+let startedAt = 0;
+
+/** The moment of a mel frame on the audio clock. Frames count from a reset. */
+const frameTime = (frame: number) =>
+  startedAt + heardBefore + (frame * NEURAL_HOP + NEURAL_FFT / 2) / NEURAL_RATE;
 
 function post(message: NeuralWorkerOut) {
   postMessage(message);
@@ -60,6 +74,8 @@ async function run() {
   lastRunTotal = mel.total;
   try {
     const frames = mel.length;
+    const lastFrame = mel.total - 1;
+    const before = heardBefore;
     const input = new ort.Tensor("float32", mel.latest(frames), [
       1,
       frames,
@@ -68,11 +84,17 @@ async function run() {
     const started = performance.now();
     const output = await session.run({ [session.inputNames[0]]: input });
     lastRunMs = performance.now() - started;
-    const beat = output.beat?.data as Float32Array | undefined;
+    const logits = output.beat?.data as Float32Array | undefined;
+    const tempo = logits ? tempoFromBeatLogits(logits) : null;
+    const phase = logits && tempo ? beatPhase(logits, tempo.bpm) : null;
     post({
       type: "tempo",
-      tempo: beat ? tempoFromBeatLogits(beat) : null,
+      tempo,
       ms: lastRunMs,
+      beat:
+        tempo && phase && before === heardBefore
+          ? { at: 1000 * frameTime(lastFrame - phase.framesAgo), bpm: tempo.bpm, fit: phase.fit }
+          : null,
     });
   } catch (error) {
     post({ type: "error", message: String(error) });
@@ -85,7 +107,13 @@ addEventListener("message", async (event: MessageEvent<NeuralWorkerIn>) => {
   const message = event.data;
   if (message.type === "listen") {
     resampler = new Resampler(message.sampleRate);
-    message.audioPort.onmessage = (chunk: MessageEvent<Float32Array>) => {
+    message.audioPort.onmessage = (chunk: MessageEvent<Float32Array | number>) => {
+      // The start time comes first, then the sound.
+      if (typeof chunk.data === "number") {
+        startedAt = chunk.data;
+        return;
+      }
+      heard += chunk.data.length / message.sampleRate;
       if (resampler) mel.push(resampler.process(chunk.data));
     };
   } else if (message.type === "locked") {
@@ -105,6 +133,7 @@ addEventListener("message", async (event: MessageEvent<NeuralWorkerIn>) => {
     }
   } else if (message.type === "reset") {
     mel.reset();
+    heardBefore = heard;
     lastRunTotal = 0;
     locked = false;
   }

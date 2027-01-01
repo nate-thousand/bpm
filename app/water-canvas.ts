@@ -5,7 +5,7 @@
 // The page's own record stays in place, hidden, and is read every frame. Its
 // size, ring and press all still come from CSS and tap-motion.ts.
 
-import { isNeon, NEON, neonAt, neonPhase } from "./neon";
+import { isNeon, NEON_COUNT, neonAt, neonPhase } from "./neon";
 
 const MAX_WAVES = 6;
 /** How far the water can bend the record, in CSS pixels. */
@@ -245,7 +245,7 @@ export class WaterCanvas {
     gl.uniform2f(this.at("neon"), isNeon() ? 1 : 0, neonPhase());
     gl.uniform3fv(
       this.at("loop"),
-      NEON.flatMap((_, i) => neonAt(i / NEON.length)).map((v) => v / 255),
+      Array.from({ length: NEON_COUNT }, (_, i) => neonAt(i / NEON_COUNT)).flat().map((v) => v / 255),
     );
     gl.uniform1f(this.at("opacity"), Number(style.opacity));
     gl.uniform2f(

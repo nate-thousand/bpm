@@ -7,13 +7,16 @@ import {
   buildOnsetWorkletSource,
   LiveTempoTracker,
   TEMPO_RANGES,
+  TEMPO_TUNING,
   type TempoRange,
   ANALYSIS_SECONDS,
   onsetHop,
   type TempoReading,
 } from "./tempo-engine";
+import { BeatClock, type BeatMark } from "./beat-clock";
 import { FastSpectrum } from "./fast-spectrum";
 import { MicSamples } from "./mic-samples";
+import type { ListenStatus, Search } from "./reader-state";
 import { SpectrumMeter } from "./spectrum";
 import { SpectrumCanvas } from "./spectrum-canvas";
 import { TapTempo } from "./tap-tempo";
@@ -28,13 +31,18 @@ const ANALYSIS_MS = ANALYSIS_SECONDS * 1000;
 const PAUSE_MS = 2000;
 const PREFERENCE_KEY = "tapbpm.listen";
 
-export type ListenStatus =
-  | "off"
-  | "starting"
-  | "listening"
-  | "blocked"
-  | "unsupported"
-  | "error";
+/** Sound needed before there is anything to work out, */
+const ANALYZING_MS = 3000;
+/** and how long a search may take before the screen offers help. */
+const UNCLEAR_MS = 14000;
+/** The next frame is on screen about this long after it is drawn. */
+const FRAME_LEAD_MS = 8;
+/** Two seconds of reading the audio clock, once a frame. */
+const CLOCK_READS = 120;
+/** Beats heard this long before the lock still count. */
+const EARLY_MARK_MS = 3000;
+/** Mics that report a delay longer than this are not believed. */
+const MAX_MIC_DELAY_S = 0.1;
 
 type Session = {
   context: AudioContext;
@@ -90,7 +98,12 @@ function loadNeural() {
 }
 
 /** Sends it the mic's sound, and its answers to the tempo worker. */
-function connectNeural(neural: Worker, worklet: AudioWorkletNode, tempo: Worker) {
+function connectNeural(
+  neural: Worker,
+  worklet: AudioWorkletNode,
+  tempo: Worker,
+  onBeatMark: (mark: BeatMark) => void,
+) {
   const root = document.documentElement;
   neural.onmessage = (event: MessageEvent<NeuralWorkerOut>) => {
     const message = event.data;
@@ -98,7 +111,8 @@ function connectNeural(neural: Worker, worklet: AudioWorkletNode, tempo: Worker)
       root.dataset.neural = message.type;
       return;
     }
-    const { tempo: answer, ms } = message;
+    const { tempo: answer, ms, beat } = message;
+    if (beat && answer && answer.confidence >= TEMPO_TUNING.neuralConfidence) onBeatMark(beat);
     root.dataset.neural = answer
       ? `${answer.bpm.toFixed(1)} ${answer.confidence.toFixed(2)} ${Math.round(ms)}ms`
       : `none ${Math.round(ms)}ms`;
@@ -124,6 +138,7 @@ function createTempoAnalysis(
   fps: number,
   range: TempoRange | null,
   onReading: (reading: TempoReading) => void,
+  onBeatMark: (mark: BeatMark) => void,
 ): TempoAnalysis {
   try {
     const worker = new Worker(new URL("./tempo-worker.ts", import.meta.url), {
@@ -142,7 +157,7 @@ function createTempoAnalysis(
     const init: TempoWorkerIn = { type: "init", fps, range, port: channel.port2 };
     worker.postMessage(init, [channel.port2]);
     worklet.port.postMessage({ port: channel.port1 }, [channel.port1]);
-    if (neural) connectNeural(neural, worklet, worker);
+    if (neural) connectNeural(neural, worklet, worker, onBeatMark);
     return {
       setRange: (next) => worker.postMessage({ type: "range", range: next }),
       reset: () => {
@@ -205,13 +220,19 @@ function writeRange(index: number) {
 
 /**
  * Listens through the microphone, estimates the tempo of whatever is playing,
- * and draws the spectrum directly (no React renders per frame).
+ * and draws the spectrum directly (no React renders per frame). `onBeat` is
+ * called as each beat lands, while the app is sure where the beats are.
  */
-export function useLiveTempo() {
+export function useLiveTempo(onBeat: () => void) {
+  const onBeatRef = useRef(onBeat);
+  useEffect(() => {
+    onBeatRef.current = onBeat;
+  }, [onBeat]);
   const canvasRef = useRef<SpectrumCanvas | null>(null);
   const [status, setStatus] = useState<ListenStatus>("off");
   const [reading, setReading] = useState<TempoReading | null>(null);
   const [needsGesture, setNeedsGesture] = useState(false);
+  const [search, setSearch] = useState<Search>("listening");
   const sessionRef = useRef<Session | null>(null);
   const generationRef = useRef(0);
   const startRef = useRef<(() => Promise<void>) | null>(null);
@@ -363,10 +384,42 @@ export function useLiveTempo() {
     };
     sessionRef.current = session;
 
+    const beats = new BeatClock();
+    // Beats are timed on the audio clock, which stops when the sound does and
+    // does not care how busy the phone is. It moves in steps, so it is read
+    // often and the steps are taken out.
+    const reads: number[] = [];
+    const audioNow = (now: number) => {
+      reads.push(now - session.context.currentTime * 1000);
+      if (reads.length > CLOCK_READS) reads.shift();
+      return now - Math.min(...reads);
+    };
+    const delay = stream.getAudioTracks()[0].getSettings() as { latency?: number };
+    const micDelay =
+      delay.latency && delay.latency < MAX_MIC_DELAY_S ? delay.latency * 1000 : 0;
+    let searchingSince: number | null = null;
+    // The first beats are often heard just before the number locks.
+    let latest: { mark: BeatMark; at: number } | null = null;
+    const markBeats = () => {
+      const now = readingRef.current;
+      if (!latest || !now?.locked || now.exactBpm === null) return;
+      if (performance.now() - latest.at > EARLY_MARK_MS) return;
+      beats.set(latest.mark, now.exactBpm, audioNow(performance.now()));
+      latest = null;
+    };
+
     const onReading = (next: TempoReading) => {
       if (sessionRef.current !== session) return;
+      if (!next.locked) beats.stop();
+      if (!next.hasSignal || next.bpm !== null) searchingSince = null;
+      else searchingSince ??= performance.now();
+      const searched = searchingSince === null ? 0 : performance.now() - searchingSince;
+      setSearch(
+        searched < ANALYZING_MS ? "listening" : searched < UNCLEAR_MS ? "analyzing" : "unclear",
+      );
       const previous = readingRef.current;
       readingRef.current = next;
+      markBeats();
       if (
         !previous ||
         previous.bpm !== next.bpm ||
@@ -382,6 +435,10 @@ export function useLiveTempo() {
       context.sampleRate / hop,
       TEMPO_RANGES[rangeIndexRef.current].range,
       onReading,
+      (mark) => {
+        latest = { mark: { ...mark, at: mark.at - micDelay }, at: performance.now() };
+        markBeats();
+      },
     );
 
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -405,7 +462,9 @@ export function useLiveTempo() {
 
     const frame = () => {
       session.raf = requestAnimationFrame(frame);
-      drawSpectrum(performance.now());
+      const now = performance.now();
+      drawSpectrum(now);
+      if (beats.tick(audioNow(now) + FRAME_LEAD_MS)) onBeatRef.current();
     };
     session.raf = requestAnimationFrame(frame);
 
@@ -421,13 +480,18 @@ export function useLiveTempo() {
         session.analysis.reset();
       }
       if (running) pausedAt = null;
-      else pausedAt ??= performance.now();
+      else {
+        pausedAt ??= performance.now();
+        beats.stop();
+        reads.length = 0;
+      }
       setNeedsGesture(!running && document.visibilityState === "visible");
     };
 
     writePreference(true);
     setNeedsGesture(context.state !== "running");
     setReading(null);
+    setSearch("listening");
     readingRef.current = null;
     setStatus("listening");
   }, [teardown]);
@@ -525,6 +589,7 @@ export function useLiveTempo() {
     status,
     reading,
     needsGesture,
+    search,
     listening: status === "listening" || status === "starting",
     attachSpectrum,
     toggle,

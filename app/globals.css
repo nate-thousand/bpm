@@ -2,6 +2,24 @@
 
 :root {
   --font-sans: "Helvetica Neue", var(--font-inter), Helvetica, Arial, sans-serif;
+
+  /* Movement. The short times and --ease-out come from the design system. */
+  --dur-hit: 220ms; /* a tap: well inside the 345 ms between beats at 174 BPM */
+  --dur-lock: 520ms;
+  --dur-ripple: 1100ms;
+  --dur-neon: 7000ms;
+  --ease-ripple: cubic-bezier(0.2, 0.6, 0.35, 1);
+
+  /* The neon look from Nah DJ. */
+  --neon-1: #ff2bd6;
+  --neon-2: #ff3b3b;
+  --neon-3: #ffb300;
+  --neon-4: #39ff14;
+  --neon-5: #00e5ff;
+  --neon-6: #8a6bff;
+
+  /* Small words. Red is too close to its own grey for these. */
+  --label: var(--text-3);
 }
 
 /* The four looks of Nah DJ, with its exact colors. color.js sets data-color.
@@ -21,7 +39,8 @@
   --bg: #e10600;
   --text-3: #ffd9d6;
   --border: #ff7a72;
-  --border-strong: #ff7a72;
+  --border-strong: #ffd9d6;
+  --label: var(--text);
   --accent-hover: #ffd9d6;
   --accent-text: var(--bg);
 }
@@ -36,23 +55,15 @@ body {
   overscroll-behavior: none;
 }
 
+/* Every size on the screen follows from these. The number comes first: it has
+   to read from across a booth. */
 .reader {
-  --focus-line: 61.8%;
-  --record-size: min(74.627vw, 34.325dvh, 300px);
-  --ring-heavy: calc(var(--record-size) * 0.32);
-  --ring-medium: calc(var(--record-size) * 0.16);
-  --ring-thin: calc(var(--record-size) * 0.08);
-  --spindle-size: calc(var(--record-size) * 0.2);
-  --spindle-border: calc(var(--record-size) * 0.043333);
-  --content-gap: calc(var(--record-size) * 0.08);
-  --meta-height: max(var(--type-14), calc(var(--record-size) * 0.12));
-  --bpm-height: calc(var(--record-size) * 0.546667);
-  --bpm-value-height: calc(var(--bpm-height) - var(--meta-height));
-  --timing-gap: calc(var(--record-size) * 0.063333);
-  --timing-dot: clamp(6px, calc(var(--record-size) * 0.026667), 8px);
-  --timing-trail: clamp(8px, calc(var(--record-size) * 0.04), 12px);
-  --timing-active: clamp(16px, calc(var(--record-size) * 0.08), 24px);
-  --timing-border: clamp(4px, calc(var(--record-size) * 0.02), 6px);
+  --edge: var(--space-20);
+  --number: min(38vw, 23dvh);
+  --record: min(54vw, 26dvh);
+  --stack: clamp(var(--space-8), 1.8dvh, var(--space-24));
+  --label-size: var(--type-14);
+  --hint-size: var(--type-14);
   position: relative;
   width: 100%;
   height: 100svh;
@@ -62,10 +73,28 @@ body {
   color: var(--text);
 }
 
+.is-listening { --number: min(48vw, 27dvh); }
+
+@media (min-width: 768px) {
+  .reader {
+    --edge: var(--space-32);
+    --label-size: var(--type-20);
+    --hint-size: var(--type-16);
+  }
+}
+
 .tap-stage {
   position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: var(--stack);
   width: 100%;
   height: 100%;
+  padding:
+    max(env(safe-area-inset-top), var(--space-16))
+    max(env(safe-area-inset-right), var(--edge))
+    max(env(safe-area-inset-bottom), var(--edge))
+    max(env(safe-area-inset-left), var(--edge));
   contain: layout paint;
   cursor: pointer;
   user-select: none;
@@ -80,18 +109,74 @@ body {
   outline-offset: calc(var(--space-8) * -1);
 }
 
+/* ---------- rails: the name and the buttons ---------- */
+
+.rail {
+  position: relative;
+  display: grid;
+  align-items: center;
+  z-index: 2;
+}
+
+.rail-top { grid-template-columns: 1fr auto; }
+
+.rail-bottom {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+.rail-bottom > :last-child { justify-self: end; }
+
 .reader-title {
-  position: absolute;
-  top: calc(
-    var(--focus-line) - var(--record-size) * 1.3 - var(--content-gap)
-  );
-  left: 0;
-  width: 100%;
-  font-size: var(--type-24);
+  font-size: var(--type-18);
   font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-snug);
   line-height: var(--leading-none);
-  text-align: center;
+}
+
+.rail .btn {
+  touch-action: manipulation;
+  transition-property: background-color, border-color, color, transform;
+}
+
+.rail .btn:active { transform: scale(0.96); }
+
+.rail .btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--space-4);
+}
+
+.rail .btn-icon,
+.mic-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+}
+
+/* One width for every word it can say. */
+.mic-button {
+  width: calc(var(--space-120) + var(--space-8));
+  padding-inline: 0;
+}
+
+.range-button {
+  width: 100%;
+  max-width: var(--space-80);
+  padding-inline: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- face: record, number, state, spectrum ---------- */
+
+.face {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--stack) * 1.5);
+  min-height: 0;
   pointer-events: none;
 }
 
@@ -128,49 +213,36 @@ body {
 .water[hidden] { display: none; }
 
 /* The water draws the record itself, wherever this one is. */
-.water:not([hidden]) ~ .reading .record { visibility: hidden; }
-
-.reading {
-  position: absolute;
-  top: calc(var(--focus-line) - var(--record-size) - var(--content-gap));
-  left: 50%;
-  width: var(--record-size);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--content-gap);
-  transform: translateX(-50%);
-  isolation: isolate;
-}
+.water:not([hidden]) ~ .face .record { visibility: hidden; }
 
 .record {
   position: relative;
   flex: none;
-  width: 100%;
+  width: var(--record);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
-  border: var(--ring-medium) solid var(--accent);
+  border: calc(var(--record) * 0.16) solid var(--accent);
   border-radius: 50%;
-  transform-origin: center;
   transition: border-width var(--dur-base) var(--ease);
 }
 
-.screen-start .record,
-.screen-result .record { border-width: var(--ring-heavy); }
+.is-listening .record { display: none; }
 
 /* The ring fills in as the tapped tempo settles. */
-.screen-live .record-measuring { border-width: var(--ring-thin); }
+.screen-start .record,
+.screen-result .record { border-width: calc(var(--record) * 0.32); }
+
+.record-measuring { border-width: calc(var(--record) * 0.08); }
 
 .spindle {
-  width: var(--spindle-size);
+  width: calc(var(--record) * 0.2);
   aspect-ratio: 1;
-  border: var(--spindle-border) solid var(--accent);
+  border: calc(var(--record) * 0.043333) solid var(--accent);
   border-radius: 50%;
   transition:
     width var(--dur-base) var(--ease),
     border-width var(--dur-base) var(--ease);
-  z-index: 1;
 }
 
 .screen-start .spindle,
@@ -179,56 +251,70 @@ body {
   background: var(--accent);
 }
 
-.screen-result .spindle {
-  width: clamp(8px, calc(var(--record-size) * 0.046667), 14px);
-}
+.screen-result .spindle { width: clamp(8px, calc(var(--record) * 0.046667), 14px); }
 
-.bpm {
-  width: 100%;
-  height: var(--bpm-height);
+.readout {
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform-origin: center;
+  flex: none;
+  width: 100%;
+  isolation: isolate;
 }
 
-.bpm-value {
-  display: inline-flex;
-  height: var(--bpm-value-height);
-  justify-content: center;
-  font-size: min(calc(var(--record-size) * 0.466667), var(--type-140));
-  font-weight: var(--weight-regular);
+.bpm {
+  height: calc(var(--number) * 0.84);
+  font-size: var(--number);
+  font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-tighter);
-  /* Balances the tight tracking after the last digit, so the number centers. */
-  padding-right: calc(var(--tracking-tighter) * -1);
-  line-height: var(--bpm-value-height);
+  letter-spacing: var(--tracking-hero);
+  line-height: calc(var(--number) * 0.84);
   white-space: nowrap;
 }
 
-/* A first guess stays grey until enough taps back it up. */
-.bpm-value.is-guess { color: var(--text-3); }
+/* Grey until it can be trusted. */
+.bpm.is-guess { color: var(--text-3); }
+
+/* Three letters are wider than three digits. Same line, same height. */
+.bpm.is-word { font-size: calc(var(--number) * 0.78); }
+
+.bpm-value {
+  --decimal: 0.36em;
+  display: inline-block;
+}
+
+/* As much room on the left, so the whole number stays in the middle. */
+.bpm-value.has-decimal { padding-left: var(--decimal); }
+
+.bpm-whole { display: inline-block; }
+
+/* Its own font size, so the width is worked back to --decimal. */
+.bpm-decimal {
+  display: inline-block;
+  width: calc(0.36em / 0.42);
+  font-size: 0.42em;
+}
 
 /* Neon: two laps of the rainbow, so sliding by one lap has no seam. The glow is
    a blurred copy that holds still while its hue turns, which costs very little. */
-[data-color="neon"] .bpm-value:not(.is-guess),
-[data-color="neon"] .bpm-value:not(.is-guess)::before {
+[data-color="neon"] .bpm:not(.is-guess) .bpm-whole,
+[data-color="neon"] .bpm:not(.is-guess) .bpm-whole::before {
   background: linear-gradient(
       90deg,
-      #ff2bd6, #ff3b3b, #ffb300, #39ff14, #00e5ff, #8a6bff,
-      #ff2bd6, #ff3b3b, #ffb300, #39ff14, #00e5ff, #8a6bff, #ff2bd6
+      var(--neon-1), var(--neon-2), var(--neon-3), var(--neon-4), var(--neon-5), var(--neon-6),
+      var(--neon-1), var(--neon-2), var(--neon-3), var(--neon-4), var(--neon-5), var(--neon-6), var(--neon-1)
     ) 100% 0 / 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-[data-color="neon"] .bpm-value:not(.is-guess) {
+[data-color="neon"] .bpm:not(.is-guess) .bpm-whole {
   position: relative;
-  animation: neon-slide 7s steps(210) infinite;
+  animation: neon-slide var(--dur-neon) steps(210) infinite;
 }
 
-[data-color="neon"] .bpm-value:not(.is-guess)::before {
+[data-color="neon"] .bpm:not(.is-guess) .bpm-whole::before {
   content: attr(data-text);
   content: attr(data-text) / "";
   position: absolute;
@@ -236,7 +322,7 @@ body {
   filter: blur(16px);
   opacity: 0.75;
   pointer-events: none;
-  animation: neon-glow 7s linear infinite;
+  animation: neon-glow var(--dur-neon) linear infinite;
 }
 
 @keyframes neon-slide {
@@ -248,116 +334,101 @@ body {
   to { filter: blur(16px) hue-rotate(-360deg); }
 }
 
-.bpm-meta {
-  width: 100%;
-  color: var(--text-3);
-  font-size: var(--type-14);
+.beat-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--stack);
+}
+
+/* Each lamp has its full size all the time and only its scale changes. */
+.beat-dot {
+  width: var(--space-20);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--border-strong);
+  transform: scale(0.3);
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    background-color var(--dur-slow) var(--ease);
+}
+
+/* The beat itself shows at once. Only what it leaves behind fades. */
+.beat-dot[data-age="0"] {
+  background: var(--text);
+  transform: none;
+  transition: none;
+}
+
+.beat-dot[data-age="1"] { transform: scale(0.5); }
+.beat-dot[data-age="2"] { transform: scale(0.4); }
+
+.state-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--stack);
+  color: var(--label);
+  font-size: var(--label-size);
   font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-caps);
-  line-height: var(--meta-height);
-  text-align: center;
+  line-height: var(--leading-tight);
   white-space: nowrap;
 }
 
-.bpm-meta-result { color: var(--text); }
+.tone-sure,
+.tone-problem { color: var(--text); }
 
-.timing {
-  position: absolute;
-  top: calc(var(--focus-line) + var(--bpm-height) + var(--timing-gap));
-  right: 0;
-  left: 0;
-  display: grid;
-  place-items: center;
-}
-
-.timing-line {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: min(calc(var(--record-size) * 0.07), 21px);
-  min-height: var(--timing-active);
-}
-
-.timing-dot {
-  flex: none;
-  width: var(--timing-dot);
-  height: var(--timing-dot);
+/* Hollow until the number is sure. */
+.lamp {
+  width: 0.7em;
+  aspect-ratio: 1;
+  border: 2px solid currentColor;
   border-radius: 50%;
-  background: var(--text);
-  transition:
-    background-color var(--dur-base) var(--ease),
-    opacity var(--dur-base) var(--ease);
 }
 
-.timing-dot.trail-1,
-.timing-dot.trail-2 {
-  width: var(--timing-trail);
-  height: var(--timing-trail);
+.tone-sure .lamp { background: currentColor; }
+
+/* Keeps its line when empty, so nothing above it moves. */
+.state-hint {
+  min-height: calc(var(--leading-body) * 1em);
+  margin-top: var(--space-4);
+  color: var(--label);
+  font-size: var(--hint-size);
+  line-height: var(--leading-body);
+  text-align: center;
+  text-wrap: balance;
 }
 
-.timing-dot.is-trail { background: var(--border-strong); }
-
-.timing-dot.trail-3,
-.timing-dot.trail-4 { background: var(--border); }
-
-.timing-dot.is-tap {
-  width: var(--timing-active);
-  height: var(--timing-active);
-  border: var(--timing-border) solid var(--text);
-  background: var(--bg);
-}
-
-/* Mic mode: the spectrum takes the record's place, with the number above it. */
-.is-listening {
-  --spectrum-height: 45dvh;
-  --spectrum-side: var(--space-16);
-  --spectrum-bottom: calc(
-    max(env(safe-area-inset-bottom), min(6dvh, var(--space-48))) +
-      var(--space-80)
-  );
-  --spectrum-marks: var(--space-24);
-  --spectrum-top: calc(
-    var(--spectrum-bottom) + var(--spectrum-marks) + var(--spectrum-height) +
-      var(--content-gap)
-  );
-}
-
-.is-listening .record { display: none; }
-
-.is-listening .reading {
-  top: auto;
-  bottom: var(--spectrum-top);
-}
-
-.is-listening .reader-title {
-  top: auto;
-  bottom: calc(var(--spectrum-top) + var(--bpm-height) + var(--content-gap));
-}
-
-/* Taps pass through to the stage underneath. */
 .spectrum {
-  position: absolute;
-  right: var(--spectrum-side);
-  bottom: var(--spectrum-bottom);
-  left: var(--spectrum-side);
-  pointer-events: none;
-  z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.spectrum-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .spectrum-canvas {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: var(--spectrum-height);
+  height: 100%;
   color: var(--chart-main);
 }
 
 .spectrum-marks {
   position: relative;
-  height: var(--spectrum-marks);
-  color: var(--text-3);
+  height: var(--space-24);
+  color: var(--label);
   font-size: var(--type-12);
   font-variant-numeric: tabular-nums;
-  line-height: var(--spectrum-marks);
+  line-height: var(--space-24);
 }
 
 .spectrum-marks span {
@@ -365,45 +436,31 @@ body {
   transform: translateX(-50%);
 }
 
-.controls {
-  position: absolute;
-  bottom: max(env(safe-area-inset-bottom), min(6dvh, var(--space-48)));
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  transform: translateX(-50%);
-  z-index: 5;
-}
+/* ---------- a phone on its side: number and picture side by side ---------- */
 
-.controls .btn { touch-action: manipulation; }
-
-.controls .btn-icon {
-  display: grid;
-  place-items: center;
-}
-
-.range-button {
-  min-width: var(--space-80);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (max-height: 500px) {
-  .controls {
-    right: max(env(safe-area-inset-right), var(--space-12));
-    bottom: max(env(safe-area-inset-bottom), var(--space-8));
-    left: auto;
-    flex-direction: column;
-    transform: none;
+@media (max-height: 500px) and (orientation: landscape) {
+  .reader {
+    --number: min(21vw, 38dvh);
+    --record: min(30vw, 54dvh);
+    --label-size: var(--type-14);
+    --hint-size: var(--type-14);
   }
 
-  /* Room for the column of buttons on the right. */
-  .is-listening { --spectrum-bottom: max(env(safe-area-inset-bottom), var(--space-8)); }
+  .is-listening { --number: min(21vw, 42dvh); }
 
-  .spectrum {
-    right: calc(max(env(safe-area-inset-right), var(--space-12)) + var(--space-80) + var(--space-24));
-    left: max(env(safe-area-inset-left), var(--spectrum-side));
+  .tap-stage {
+    gap: var(--space-4);
+    padding-block: var(--space-8);
   }
+
+  .face {
+    flex-direction: row;
+    gap: var(--space-32);
+  }
+
+  .readout { width: 42vw; }
+
+  .is-listening .spectrum { align-self: stretch; }
 }
 
 .sr-only {
@@ -418,8 +475,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .record,
   .spindle,
-  .timing-dot { transition: none; }
+  .beat-dot { transition: none; }
 
-  [data-color="neon"] .bpm-value,
-  [data-color="neon"] .bpm-value::before { animation: none !important; }
+  .rail .btn:active { transform: none; }
+
+  [data-color="neon"] .bpm-whole,
+  [data-color="neon"] .bpm-whole::before { animation: none !important; }
 }

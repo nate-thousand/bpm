@@ -570,6 +570,7 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
     this.audioOut = null;
     this.block = new Float32Array(2048);
     this.blockFill = 0;
+    this.started = false;
   }
   process(inputs) {
     const channel = inputs[0] && inputs[0][0];
@@ -582,6 +583,10 @@ class OnsetFluxProcessor extends AudioWorkletProcessor {
         }
       }
       if (this.audioOut) {
+        if (!this.started) {
+          this.started = true;
+          this.audioOut.postMessage(currentTime);
+        }
         for (let i = 0; i < channel.length; i += 1) {
           this.block[this.blockFill++] = channel[i];
           if (this.blockFill === this.block.length) {

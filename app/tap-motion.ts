@@ -1,15 +1,11 @@
-// Movement for taps and the lock. Runs on the browser's own animations, which
-// clean up after themselves and never leave styles behind.
+// Movement for taps, beats and the lock. Runs on the browser's own animations,
+// which clean up after themselves and never leave styles behind. Times and
+// curves are tokens: see globals.css and design-system/tokens.css.
 
-/** Done well inside the 345 ms between taps at 174 BPM. */
-const HIT_MS = 220;
-const LOCK_MS = 520;
-const RIPPLE_MS = 1100;
-const ENTER_MS = 260;
+import { token, tokenMs } from "./tokens";
+
 const RIPPLE_OPACITY = 0.18;
 const LOCK_RIPPLE_OPACITY = 0.3;
-
-const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
 
 function calm() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,7 +37,7 @@ export function hit(record: HTMLElement) {
       { transform: "scale(1.015)", offset: 0.55, easing: "ease-in-out" },
       { transform: "scale(1)" },
     ],
-    HIT_MS,
+    tokenMs("--dur-hit"),
   );
 }
 
@@ -55,7 +51,7 @@ export function lockPulse(record: HTMLElement) {
       { transform: "scale(1.07)", offset: 0.32, easing: "ease-in-out" },
       { transform: "scale(1)" },
     ],
-    LOCK_MS,
+    tokenMs("--dur-lock"),
   );
 }
 
@@ -77,7 +73,7 @@ export function ripple(
       },
       { transform: `${at} scale(1)`, opacity: 0 },
     ],
-    { duration: RIPPLE_MS, easing: "cubic-bezier(0.2, 0.6, 0.35, 1)" },
+    { duration: tokenMs("--dur-ripple"), easing: token("--ease-ripple") },
   );
 }
 
@@ -90,6 +86,14 @@ export function enter(element: HTMLElement) {
       { opacity: 0, transform: "translateY(6px)" },
       { opacity: 1, transform: "none" },
     ],
-    { duration: ENTER_MS, easing: EASE_OUT },
+    { duration: tokenMs("--dur-slow"), easing: token("--ease-out") },
   );
+}
+
+/** A locked number that moved: the new digits are there at once, then settle. */
+export function changed(number: HTMLElement) {
+  play(number, [{ opacity: 0.45 }, { opacity: 1 }], {
+    duration: tokenMs("--dur-slow"),
+    easing: "ease-out",
+  });
 }
