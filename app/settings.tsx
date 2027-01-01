@@ -21,6 +21,8 @@ const LOOKS = {
   grape: { name: "Grape", mode: "dark" },
   crimson: { name: "Red", mode: "dark" },
   blood: { name: "Blood", mode: "light" },
+  cream: { name: "Cream", mode: "light" },
+  brown: { name: "Brown", mode: "dark" },
 } as const;
 
 type Look = keyof typeof LOOKS;
@@ -52,6 +54,14 @@ const THEMES = {
     looks: [
       { look: "crimson", name: "On black" },
       { look: "blood", name: "On red" },
+    ],
+  },
+  goodfoot: {
+    name: "Goodfoot",
+    key: "color.goodfoot",
+    looks: [
+      { look: "cream", name: "On cream" },
+      { look: "brown", name: "On brown" },
     ],
   },
 } as const satisfies Record<string, Theme>;
@@ -165,6 +175,7 @@ export function Settings() {
     default: defaultLook,
     sabbath: "grape",
     paranoid: "crimson",
+    goodfoot: "cream",
   };
 
   return (

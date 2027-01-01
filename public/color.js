@@ -1,15 +1,16 @@
 // The looks: one color on black, or that color flipped to the background.
-// White, paper and neon come from Nah DJ. Purple and crimson are from two
-// record covers. A theme is a font set with the looks it allows.
+// White, paper and neon come from Nah DJ. Purple, crimson and cream are
+// from record covers. A theme is a font set with the looks it allows.
 // Both are chosen in app/settings.tsx, which also saves them.
 // Load this in <head>, without defer, so the page never flashes the wrong one.
 (() => {
-  const LIGHT = ['paper', 'splash', 'blood'];
+  const LIGHT = ['paper', 'splash', 'blood', 'cream'];
   // The first look of each is where it starts.
   const THEMES = {
-    default: ['white', 'paper', 'aqua', 'splash', 'neon', 'purple', 'grape', 'crimson', 'blood'],
+    default: ['white', 'paper', 'aqua', 'splash', 'neon', 'purple', 'grape', 'crimson', 'blood', 'cream', 'brown'],
     sabbath: ['purple', 'grape'],
     paranoid: ['crimson', 'blood'],
+    goodfoot: ['cream', 'brown'],
   };
   const read = (key) => {
     try { return localStorage.getItem(key); } catch { return null; }

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Jost, Pirata_One, Space_Mono } from "next/font/google";
+import { Fredoka, Inter, Jost, Pirata_One, Space_Mono } from "next/font/google";
 import "./design-system/tokens.css";
 import "./design-system/components.css";
 import "./design-system/additions.css";
@@ -14,7 +14,7 @@ const inter = Inter({
   preload: false,
 });
 
-// Only for the Sabbath and Paranoid themes.
+// Only for the themes.
 const spaceMono = Space_Mono({
   variable: "--font-space-mono",
   subsets: ["latin"],
@@ -32,6 +32,12 @@ const jost = Jost({
   variable: "--font-jost",
   subsets: ["latin"],
   weight: "900",
+  preload: false,
+});
+const fredoka = Fredoka({
+  variable: "--font-fredoka",
+  subsets: ["latin"],
+  weight: "700",
   preload: false,
 });
 
@@ -68,7 +74,7 @@ export default function RootLayout({
 }>) {
   return (
     // color.js sets the look before React starts.
-    <html lang="en" className={[inter, spaceMono, pirataOne, jost].map((font) => font.variable).join(" ")} suppressHydrationWarning>
+    <html lang="en" className={[inter, spaceMono, pirataOne, jost, fredoka].map((font) => font.variable).join(" ")} suppressHydrationWarning>
       <head>
         {/* Runs before the first paint so the page never flashes the wrong color. */}
         {/* eslint-disable-next-line @next/next/no-sync-scripts */}

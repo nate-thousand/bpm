@@ -27,6 +27,11 @@
   --purple: #672f90; /* Master of Reality */
   --red: #fe191c; /* We Sold Our Soul for Rock 'n' Roll */
 
+  /* Get on the Good Foot. */
+  --coral: #ef5d4e;
+  --cream: #f2dec6;
+  --brown: #3f3830;
+
   /* Small words. */
   --label: var(--text-3);
 }
@@ -65,10 +70,9 @@
   --accent-text: var(--aqua);
 }
 
-/* Two more themes: one font for the name and the number, Space Mono for the
+/* The other themes: one font for the name and the number, Space Mono for the
    rest. Each has one weight, so the browser makes none up. */
-[data-font="sabbath"],
-[data-font="paranoid"] {
+[data-font]:not([data-font="default"]) {
   --font-sans: var(--font-space-mono), Menlo, monospace;
   font-synthesis: none;
 }
@@ -84,8 +88,16 @@
   --decimal-room: 0.45;
 }
 
-/* The name and the number. */
-[data-color] { --ink: var(--text); }
+[data-font="goodfoot"] {
+  --font-display: var(--font-fredoka), var(--font-helvetica);
+  --number-size: 1;
+}
+
+/* The name and the number, and the record. */
+[data-color] {
+  --ink: var(--text);
+  --disc: var(--accent);
+}
 
 /* Purple on black. The purple is too dark on black for words, so it fills
    shapes and the words are white. */
@@ -127,6 +139,33 @@
   --text-3: #1f0304;
   --border: #b81214;
   --border-strong: #7d0c0e;
+}
+
+/* Brown words and a coral record on cream. Coral is too light on cream for
+   words or a button. */
+[data-color="cream"] {
+  --bg: var(--cream);
+  --text: var(--brown);
+  --text-3: #665849;
+  --border: #c9b59c;
+  --border-strong: #94826d;
+  --accent: var(--brown);
+  --accent-hover: #59503f;
+  --accent-text: var(--cream);
+  --disc: var(--coral);
+}
+
+/* The same, flipped. */
+[data-color="brown"] {
+  --bg: var(--brown);
+  --text: var(--cream);
+  --text-3: #c4b39e;
+  --border: #6e6356;
+  --border-strong: #94866f;
+  --accent: var(--cream);
+  --accent-hover: #fff0dd;
+  --accent-text: var(--brown);
+  --disc: var(--coral);
 }
 
 * { -webkit-tap-highlight-color: transparent; }
@@ -229,8 +268,7 @@ body {
 }
 
 /* Stacked and centered, as drawn in Figma. */
-[data-font="sabbath"] .reader-title,
-[data-font="paranoid"] .reader-title {
+[data-font]:not([data-font="default"]) .reader-title {
   justify-self: start;
   font-family: var(--font-display);
   font-size: var(--type-24);
@@ -238,10 +276,9 @@ body {
   text-align: center;
 }
 
-[data-font="sabbath"] .reader-title > span,
-[data-font="paranoid"] .reader-title > span { display: block; }
+[data-font]:not([data-font="default"]) .reader-title > span { display: block; }
 
-[data-font="paranoid"] .reader-title {
+[data-font]:is([data-font="paranoid"], [data-font="goodfoot"]) .reader-title {
   font-size: var(--type-20);
   letter-spacing: -0.04em;
   text-transform: uppercase;
@@ -334,7 +371,7 @@ body {
   aspect-ratio: 1;
   display: grid;
   place-items: center;
-  border: calc(var(--record) * 0.16) solid var(--accent);
+  border: calc(var(--record) * 0.16) solid var(--disc);
   border-radius: 50%;
   transition: border-width var(--dur-base) var(--ease);
 }
@@ -350,7 +387,7 @@ body {
 .spindle {
   width: calc(var(--record) * 0.2);
   aspect-ratio: 1;
-  border: calc(var(--record) * 0.043333) solid var(--accent);
+  border: calc(var(--record) * 0.043333) solid var(--disc);
   border-radius: 50%;
   transition:
     width var(--dur-base) var(--ease),
@@ -360,7 +397,7 @@ body {
 .screen-start .spindle,
 .screen-result .spindle {
   border: 0;
-  background: var(--accent);
+  background: var(--disc);
 }
 
 .screen-result .spindle { width: clamp(8px, calc(var(--record) * 0.046667), 14px); }
@@ -692,7 +729,7 @@ body {
 
 .choice-colors {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--space-8);
 }
 
@@ -712,7 +749,7 @@ body {
 
 .choice-fonts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-8);
 }
 
@@ -746,7 +783,7 @@ body {
 .swatch-record {
   width: var(--record-size, var(--space-24));
   aspect-ratio: 1;
-  border: calc(var(--record-size, var(--space-24)) / 4) solid var(--accent);
+  border: calc(var(--record-size, var(--space-24)) / 4) solid var(--disc);
   border-radius: 50%;
 }
 
@@ -772,19 +809,27 @@ body {
   color: var(--ink, var(--text));
   place-items: center;
   height: var(--space-64);
-  font-size: var(--type-34);
+  font-size: var(--type-28);
   font-weight: var(--weight-medium);
   line-height: var(--leading-none);
 }
 
 .font-sample-default { font-family: var(--font-helvetica); }
-.font-sample-sabbath { font-family: var(--font-pirata); font-size: var(--type-40); }
+.font-sample-sabbath { font-family: var(--font-pirata); font-size: var(--type-34); }
 .font-sample-paranoid { font-family: var(--font-jost); }
+.font-sample-goodfoot { font-family: var(--font-fredoka); font-size: var(--type-32); font-weight: var(--weight-bold); }
 
 .sheet-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-12);
+}
+
+/* Four themes and six colors in a row, on the narrowest phones. */
+@media (max-width: 374px) {
+  .sheet-content { padding: var(--space-16); }
+  .choice-colors,
+  .choice-fonts { gap: var(--space-4); }
 }
 
 /* ---------- a phone on its side: number and picture side by side ---------- */
@@ -817,7 +862,7 @@ body {
   .sheet-content { gap: var(--space-12); padding: var(--space-16); }
   .sheet-steps { grid-template-columns: 1fr 1fr; }
   .swatch { height: var(--space-32); }
-  .choice-colors { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  .choice-colors { grid-template-columns: repeat(11, minmax(0, 1fr)); }
   .choice-flip { grid-template-columns: 1fr 1fr; min-height: 0; }
   .choice-flip .swatch { --record-size: var(--space-24); height: var(--space-32); }
   .font-sample { height: var(--space-48); }
