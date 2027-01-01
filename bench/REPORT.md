@@ -86,6 +86,19 @@ On the 580 runs above: whole songs locked and right 93% to 96%, whole songs ever
 
 The cost: a band that really speeds up is followed more slowly (102 to 105 BPM over 20 s can run more than 1.5 BPM behind, never more than 3), and a 1% pitch move on programmed drums is right after 9 s, not 7. Moves of 1.5% and up are as fast as before.
 
+**Second pass, same day.** Longer runs in the browser still crept 128, 129, 130 and could step back. On hand-played songs the number on screen now changes only after the average has been 0.9 BPM or more away from it for 4 s. Moves over 2.5%, and new paces the tracker detects, still show at once.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Changes per minute, the 24 songs | 1.0 | 0.7 |
+| Changes per minute, 12 unseen songs and 4 loops of the clip | 0.8 | 0.5 |
+| Within 1 BPM, the 24 songs / the 16 | 95% / 92% | 94% / 91% |
+| Changes in 55 s of the clip, in the browser | 3, 2, 5 | 1, 1, 1, 1 |
+
+The cost: when the first number is a little off, it is corrected at about 19 s, not 14. Pitch moves on programmed drums show as fast as before. The settings were compared on both sets, so neither is fully unseen now.
+
+The second set: `BENCH_LONG=long2 BENCH_SONGS=12 BENCH_FROM=0.5 node bench/build-long.mjs`, then `BENCH_LONG=long2 node bench/hold.mjs`.
+
 <!-- results -->
 
 Tempo benchmark · range set by DJ · 2026-11-28 · 170s

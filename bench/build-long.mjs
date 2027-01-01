@@ -13,8 +13,10 @@ import { phoneInRoom } from "./room.mjs";
 import { SAMPLE_RATE } from "./synth.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
-const OUT = here("./local/long/");
-const SONGS = 30;
+// A second set: BENCH_LONG=long2 BENCH_SONGS=12 BENCH_FROM=0.5 picks songs between these.
+const OUT = here(`./local/${process.env.BENCH_LONG ?? "long"}/`);
+const SONGS = Number(process.env.BENCH_SONGS ?? 30);
+const FROM = Number(process.env.BENCH_FROM ?? 0);
 const SECONDS = 60;
 const SHARDS = 6;
 
@@ -63,7 +65,7 @@ if (process.argv[2] === "--shard") {
 } else {
   mkdirSync(OUT, { recursive: true });
   const songs = JSON.parse(readFileSync(here("./local/set/list.json"), "utf8")).filter((x) => x.group === "music");
-  const paths = [...process.argv.slice(2), ...Array.from({ length: SONGS }, (_, i) => songs[Math.floor((i * songs.length) / SONGS)].path)];
+  const paths = [...process.argv.slice(2), ...Array.from({ length: SONGS }, (_, i) => songs[Math.floor(((i + FROM) * songs.length) / SONGS)].path)];
   writeFileSync(`${OUT}list.json`, JSON.stringify(paths.map((path, index) => ({ index, path }))));
   await Promise.all(Array.from({ length: SHARDS }, (_, i) => new Promise((done) => {
     spawn(process.execPath, [fileURLToPath(import.meta.url), "--shard", String(i)], { stdio: "inherit" }).on("exit", done);

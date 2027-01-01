@@ -183,13 +183,13 @@ test("the neural tracker has to be sure before it counts", () => {
   }
 });
 
-test("holds one number while a drummer's tempo breathes", () => {
-  // 130 on average, pushed and pulled by 1.2% every 16 s.
-  const samples = new Float32Array(SAMPLE_RATE * 44);
+// A drummer pushed and pulled by 1.2% every 16 s. Returns every locked number.
+function playDrummer(average, seconds) {
+  const samples = new Float32Array(SAMPLE_RATE * seconds);
   let beat = 0;
   let seed = 7;
   for (let i = 0; i < samples.length; i += 1) {
-    const bpm = 130 * (1 + 0.012 * Math.sin((2 * Math.PI * i) / SAMPLE_RATE / 16));
+    const bpm = average * (1 + 0.012 * Math.sin((2 * Math.PI * i) / SAMPLE_RATE / 16));
     beat += bpm / 60 / SAMPLE_RATE;
     const since = ((beat % 1) * 60) / bpm;
     const off = (((beat + 0.5) % 1) * 60) / bpm;
@@ -214,9 +214,34 @@ test("holds one number while a drummer's tempo breathes", () => {
     const reading = tracker.analyze();
     if (reading.locked) shown.push(reading.bpm);
   }
+  return shown;
+}
+
+test("holds one number while a drummer's tempo breathes", () => {
+  const shown = playDrummer(130, 44);
   const settled = shown.slice(Math.round(10 / ANALYSIS_SECONDS));
   assert.ok(settled.length > 80, `locked for ${settled.length} readings`);
   const changes = settled.filter((bpm, i) => i && bpm !== settled[i - 1]).length;
   assert.ok(changes <= 1, `changed ${changes} times: ${[...new Set(settled)]}`);
   for (const bpm of settled) assert.ok(Math.abs(bpm - 130) <= 1, `showed ${bpm}`);
+});
+
+test("does not flip between two numbers when a drummer averages in between", () => {
+  const shown = playDrummer(129.5, 60);
+  const settled = shown.slice(Math.round(10 / ANALYSIS_SECONDS));
+  assert.ok(settled.length > 120, `locked for ${settled.length} readings`);
+  const changes = settled.filter((bpm, i) => i && bpm !== settled[i - 1]).length;
+  assert.ok(changes <= 1, `changed ${changes} times: ${[...new Set(settled)]}`);
+  for (const bpm of settled) assert.ok(Math.abs(bpm - 129.5) <= 1.5, `showed ${bpm}`);
+});
+
+test("a pitch move on programmed drums shows within 9 s", () => {
+  const before = renderTrack({ bpm: 126, seconds: 14, offsetBeats: 0 });
+  const after = renderTrack({ bpm: 128.5, seconds: 9, offsetBeats: 0 });
+  const both = new Float32Array(before.length + after.length);
+  both.set(before);
+  both.set(after, before.length);
+  const { reading } = runTracker(both);
+  assert.ok(reading.locked);
+  assert.ok(Math.abs(reading.bpm - 128.5) <= 1, `showed ${reading.bpm}`);
 });

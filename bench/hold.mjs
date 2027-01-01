@@ -8,7 +8,7 @@ import { basename, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NEURAL_FPS, tempoFromBeatLogits } from "../app/neural-beats.ts";
 
-const DIR = fileURLToPath(new URL("./local/long/", import.meta.url));
+const DIR = fileURLToPath(new URL(`./local/${process.env.BENCH_LONG ?? "long"}/`, import.meta.url));
 const RATE = 44100;
 const args = process.argv.slice(2);
 const engine = await import(pathToFileURL(resolve(args.includes("--engine")

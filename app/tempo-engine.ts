@@ -52,7 +52,9 @@ export const TEMPO_TUNING = {
   loose: 0.002,
   /** The whole number on screen changes when the tempo is this far from it. */
   hold: 0.6,
-  looseHold: 0.8,
+  looseHold: 0.9,
+  /** and, played by hand, has stayed that far off for this long. */
+  looseWait: 4,
   /** Readings before a lock may count as programmed, not played. */
   steadyReadings: 16,
   /** Readings count as the same tempo within this share. */
@@ -195,6 +197,8 @@ export class LiveTempoTracker {
   /** Readings since the lock, and how far the latest beats usually stray. */
   private held = 0;
   private stray = 0;
+  /** The frame since which the number on screen has been off. */
+  private offSince: number | null = null;
   /** What the average rests on, in readings of a full 10 s. */
   private weight = 0;
   private range: TempoRange | null = null;
@@ -310,10 +314,20 @@ export class LiveTempoTracker {
   private show(bpm: number) {
     this.current = foldToRange(bpm, this.range);
     // The whole number waits for a clear move, so it does not flicker.
-    const hold = this.locked && this.loose ? TEMPO_TUNING.looseHold : TEMPO_TUNING.hold;
-    if (this.displayed === null || Math.abs(this.current - this.displayed) > hold) {
-      this.displayed = Math.round(this.current);
+    const t = TEMPO_TUNING;
+    const loose = this.locked && this.loose;
+    if (this.displayed !== null) {
+      if (Math.abs(this.current - this.displayed) <= (loose ? t.looseHold : t.hold)) {
+        this.offSince = null;
+        return;
+      }
+      // A drummer often comes back by itself. A real jump shows at once.
+      this.offSince ??= this.written;
+      const waited = this.written - this.offSince >= t.looseWait * this.fps;
+      if (loose && !waited && within(this.current, this.displayed, t.looseShift)) return;
     }
+    this.offSince = null;
+    this.displayed = Math.round(this.current);
   }
 
   /** The last `seconds` of this song, or null if there is not enough yet. */
@@ -470,6 +484,8 @@ export class LiveTempoTracker {
     this.held = 0;
     this.stray = 0;
     this.weight = 0;
+    // A new pace shows at once.
+    this.displayed = null;
     this.show(now);
   }
 
