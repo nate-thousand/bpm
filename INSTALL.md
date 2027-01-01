@@ -32,9 +32,9 @@ On a Mac, with scripts. Chrome unless noted.
 | Launch image against the app, three sizes, WebKit | Same place within half a point |
 | Speed and first lock | 60 frames a second, about 4 s, as before |
 
-## Not checked
+## Checked on an iPhone
 
-**No iPhone was used.** This Mac has no iPhone simulator. Please try on a real one:
+Nate went through these steps on his iPhone with the live app and reported that it all works (2027-01-01). Repeat them after changes to installing, launch, offline use or the mic:
 
 1. Add it from Safari, and look at the icon and the name.
 2. Open it from the home screen: no white flash, no Safari bars, nothing under the Dynamic Island or the home bar.

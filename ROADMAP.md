@@ -9,7 +9,8 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 - **Live since 2026-12-31:** the design pass (`866baf5`). See `DESIGN.md`.
 - **Done before:** Phases 1 to 3 (2026-12-29): the name, design system, new tap math and large spectrum.
 - **Released:** it replaces the old app at bpm-ten.vercel.app. Nate chose to go live before the phone check.
-- **Next:** the phone check, on the live app: the five steps in `INSTALL.md`.
+- **Phone check:** done by Nate on his iPhone (2027-01-01), all five steps in `INSTALL.md` work.
+- **Next:** nothing planned.
 - **Blocked:** nothing.
 - **Last reviewed:** 2027-01-01
 
