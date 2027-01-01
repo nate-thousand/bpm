@@ -28,7 +28,7 @@ export function Info() {
         </section>
         <section className="sheet-part">
           <h3>Why</h3>
-          <p>Know how fast a record is before you mix it. No laptop, no math.</p>
+          <p>Know how fast a record is before you mix it. The app does the math on every beat.</p>
         </section>
         <section className="sheet-part">
           <h3>How</h3>
