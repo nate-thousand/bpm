@@ -4,6 +4,10 @@ import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "re
 
 /** Opens at the top. The browser would scroll to the first button instead. */
 export function openSheet(sheet: HTMLDialogElement | null) {
+  // Closing hands focus back to the button, where the Space bar would open the
+  // sheet again instead of counting a beat. Keyboard users keep their place.
+  const button = document.activeElement;
+  if (button instanceof HTMLElement && !button.matches(":focus-visible")) button.blur();
   sheet?.showModal();
   sheet?.scrollTo(0, 0);
 }

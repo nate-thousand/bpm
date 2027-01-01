@@ -33,8 +33,8 @@ export function Info() {
         <section className="sheet-part">
           <h3>How</h3>
           <ol className="sheet-steps">
-            <SheetStep icon={<TapIcon />}>Tap the screen on every beat.</SheetStep>
-            <SheetStep icon={<MicIcon />}>Or press Listen and hold it near the music.</SheetStep>
+            <SheetStep icon={<TapIcon />}>Tap the screen on every beat, or press the Space bar.</SheetStep>
+            <SheetStep icon={<MicIcon />}>Or press Listen and let it hear the music.</SheetStep>
             <SheetStep icon={<CheckIcon />}>Wait for BPM LOCKED. Before that, the number is a guess.</SheetStep>
           </ol>
         </section>
