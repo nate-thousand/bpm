@@ -5,6 +5,7 @@ Written 2026-12-31 after the design pass. The look comes from Nate's design syst
 ## Decisions
 
 - **The number leads.** On a phone it is 116 px when tapping and 187 px when listening. On a 1920 px screen it is 194 and 292. Everything else is small and quiet.
+- **Helvetica Neue as drawn.** No custom letter spacing anywhere. Numbers use the font's own proportional figures, because its equal-width ones leave a gap after every 1.
 - **One layout, three parts.** Name and color on top, the reading in the middle, buttons at the bottom. Each button has a fixed place, so nothing moves when a button appears. A phone on its side puts the record or the spectrum next to the number.
 - **The dots are the beat.** They step with your taps, and with the song when the mic has a lock. The moment of each beat comes from the beat tracker, timed on the audio clock. They go dark when the app is not sure.
 - **Every state has its own words and a next step.** All of them live in `app/reader-state.ts`. A filled lamp means locked, a ring means not yet, a crossed mic means a mic problem. None depends on color alone.

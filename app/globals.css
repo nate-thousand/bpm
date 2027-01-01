@@ -55,6 +55,13 @@ body {
   overscroll-behavior: none;
 }
 
+/* Helvetica Neue as drawn: no added letter spacing, and its own proportional
+   numbers, because the default ones leave a gap after every 1. */
+body {
+  font-variant-numeric: proportional-nums;
+  letter-spacing: normal;
+}
+
 /* Every size on the screen follows from these. The number comes first: it has
    to read from across a booth. */
 .reader {
@@ -133,7 +140,6 @@ body {
 .reader-title {
   font-size: var(--type-18);
   font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-snug);
   line-height: var(--leading-none);
 }
 
@@ -167,7 +173,6 @@ body {
   width: 100%;
   max-width: var(--space-80);
   padding-inline: 0;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- face: record, number, state, spectrum ---------- */
@@ -269,8 +274,6 @@ body {
   height: calc(var(--number) * 0.84);
   font-size: var(--number);
   font-weight: var(--weight-medium);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-hero);
   line-height: calc(var(--number) * 0.84);
   white-space: nowrap;
 }
@@ -374,7 +377,6 @@ body {
   color: var(--label);
   font-size: var(--label-size);
   font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-caps);
   line-height: var(--leading-tight);
   white-space: nowrap;
 }
@@ -430,7 +432,6 @@ body {
   height: var(--space-24);
   color: var(--label);
   font-size: var(--type-12);
-  font-variant-numeric: tabular-nums;
   line-height: var(--space-24);
 }
 
