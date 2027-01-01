@@ -10,6 +10,7 @@ import {
 } from "react";
 import { BeatStrip, type BeatStripHandle } from "./beat-strip";
 import { ColorIcon, MicIcon, MicOffIcon, ResetIcon, StopIcon } from "./icons";
+import { Info } from "./info";
 import { InstallApp } from "./install-app";
 import { readerState } from "./reader-state";
 import { changed, enter, hit, lockPulse, ripple } from "./tap-motion";
@@ -331,6 +332,7 @@ export default function Home() {
           <div>
             <InstallApp quiet={now.key === "idle"} />
           </div>
+          <Info />
           <button
             className="btn btn-outline-primary btn-icon"
             type="button"

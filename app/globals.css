@@ -140,7 +140,7 @@ body {
 }
 
 .rail-top {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: var(--space-8);
 }
 
@@ -454,14 +454,31 @@ body {
   transform: translateX(-50%);
 }
 
-/* ---------- install: the steps for an iPhone ---------- */
+/* ---------- install ---------- */
 
 .install-button {
   padding-inline: var(--space-12);
   white-space: nowrap;
 }
 
-.install-sheet {
+.install-button svg { display: none; }
+
+/* Too narrow for the name, two icons and the words: the button is an icon too. */
+@media (max-width: 374px) {
+  .install-button {
+    display: inline-grid;
+    place-items: center;
+    width: var(--size-control);
+    padding: 0;
+  }
+
+  .install-button svg { display: block; }
+  .install-button span { display: none; }
+}
+
+/* ---------- a sheet: the iPhone install steps and the info ---------- */
+
+.sheet {
   width: min(100% - var(--space-32), 420px);
   max-width: none;
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-32));
@@ -476,21 +493,23 @@ body {
   touch-action: manipulation;
 }
 
-.install-sheet::backdrop { background: var(--scrim); }
+.sheet::backdrop { background: var(--scrim); }
 
-.install-sheet[open] { animation: install-in var(--dur-slow) var(--ease-out); }
+.sheet[open] { animation: sheet-in var(--dur-slow) var(--ease-out); }
 
-@keyframes install-in {
+@keyframes sheet-in {
   from { opacity: 0; transform: translateY(var(--space-12)); }
 }
 
-.install-content {
+.sheet-content {
   display: grid;
   gap: var(--space-16);
   padding: var(--space-24);
 }
 
-.install-steps {
+.sheet .modal-title { letter-spacing: normal; }
+
+.sheet-steps {
   display: grid;
   gap: var(--space-16);
   margin: 0;
@@ -500,13 +519,13 @@ body {
   line-height: var(--leading-body);
 }
 
-.install-step {
+.sheet-step {
   display: flex;
   align-items: center;
   gap: var(--space-12);
 }
 
-.install-icon {
+.sheet-icon {
   display: grid;
   flex: none;
   place-items: center;
@@ -517,14 +536,35 @@ body {
   font-weight: var(--weight-medium);
 }
 
-.install-note {
+.sheet-note {
   margin: 0;
   color: var(--label);
   font-size: var(--type-14);
   line-height: var(--leading-body);
 }
 
-.install-actions {
+.sheet-part {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sheet-part h3 {
+  margin: 0;
+  color: var(--label);
+  font-size: var(--type-14);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-body);
+}
+
+.sheet-part p {
+  margin: 0;
+  font-size: var(--type-16);
+  line-height: var(--leading-body);
+}
+
+.sheet-part .sheet-steps { margin-top: var(--space-8); }
+
+.sheet-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-12);
@@ -556,9 +596,9 @@ body {
 
   .is-listening .spectrum { align-self: stretch; }
 
-  .install-sheet { width: min(100% - var(--space-32), 640px); }
-  .install-content { gap: var(--space-12); padding: var(--space-16); }
-  .install-steps { grid-template-columns: 1fr 1fr; }
+  .sheet { width: min(100% - var(--space-32), 640px); }
+  .sheet-content { gap: var(--space-12); padding: var(--space-16); }
+  .sheet-steps { grid-template-columns: 1fr 1fr; }
 }
 
 .sr-only {
@@ -577,7 +617,7 @@ body {
 
   .rail .btn:active { transform: none; }
 
-  .install-sheet[open] { animation: none; }
+  .sheet[open] { animation: none; }
 
   [data-color="neon"] .bpm-whole,
   [data-color="neon"] .bpm-whole::before { animation: none !important; }

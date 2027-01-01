@@ -1,14 +1,14 @@
 "use client";
 
 import {
-  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useRef,
   useSyncExternalStore,
 } from "react";
-import { AddIcon, CheckIcon, CompassIcon, ShareIcon } from "./icons";
+import { AddIcon, CheckIcon, CompassIcon, DownloadIcon, ShareIcon } from "./icons";
 import { type InstallWay, installWay, isApplePhone, isSafari } from "./install-state";
+import { openSheet, Sheet, SheetStep } from "./sheet";
 
 const DISMISSED_KEY = "install.dismissed";
 /** Sent on window when the answer may have changed. color.js sends it too. */
@@ -70,15 +70,6 @@ const currentWay = (): InstallWay =>
     applePhone: isApplePhone(navigator),
   });
 
-function Step({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <li className="install-step">
-      <span className="install-icon">{icon}</span>
-      <span>{children}</span>
-    </li>
-  );
-}
-
 /** A quiet button while nothing is going on, and the steps on an iPhone. */
 export function InstallApp({ quiet }: { quiet: boolean }) {
   const way = useSyncExternalStore(subscribe, currentWay, () => "none" as const);
@@ -88,7 +79,7 @@ export function InstallApp({ quiet }: { quiet: boolean }) {
     const host = window as InstallWindow;
     const prompt = host.installPrompt;
     if (!prompt) {
-      sheetRef.current?.showModal();
+      openSheet(sheetRef.current);
       return;
     }
     // Each one works once. The browser sends another if it is needed.
@@ -110,58 +101,46 @@ export function InstallApp({ quiet }: { quiet: boolean }) {
         <button
           className="btn btn-outline-primary install-button"
           type="button"
+          aria-label="Install app"
           aria-haspopup={way === "steps" ? "dialog" : undefined}
           onPointerDown={hold}
           onClick={install}
         >
-          Install app
+          <DownloadIcon />
+          <span>Install app</span>
         </button>
       )}
       {way === "steps" && (
-        <dialog
-          ref={sheetRef}
-          className="install-sheet"
-          aria-labelledby="install-title"
-          onPointerDown={hold}
-          onClick={(event) => {
-            // The dialog itself is only hit outside its content.
-            if (event.target === event.currentTarget) close();
-          }}
-        >
-          <div className="install-content">
-            <h2 className="modal-title" id="install-title">
-              Put it on your home screen
-            </h2>
-            <ol className="install-steps">
-              <Step icon={isSafari(navigator) ? <CheckIcon /> : <CompassIcon />}>
-                {isSafari(navigator) ? "You are in Safari" : "Open this page in Safari"}
-              </Step>
-              <Step icon={<ShareIcon />}>
-                Tap Share. It may be under the three dots.
-              </Step>
-              <Step icon={<AddIcon />}>Choose Add to Home Screen</Step>
-              <Step icon={<span aria-hidden="true">Add</span>}>Tap Add in the corner</Step>
-            </ol>
-            <p className="install-note">
-              Then open it once while you are online. After that it works offline.
-            </p>
-            <div className="install-actions">
-              <button className="btn btn-primary" type="button" onClick={close}>
-                Done
-              </button>
-              <button
-                className="btn btn-outline-primary"
-                type="button"
-                onClick={() => {
-                  close();
-                  dismiss();
-                }}
-              >
-                Do not show again
-              </button>
-            </div>
+        <Sheet ref={sheetRef} titleId="install-title" title="Put it on your home screen">
+          <ol className="sheet-steps">
+            <SheetStep icon={isSafari(navigator) ? <CheckIcon /> : <CompassIcon />}>
+              {isSafari(navigator) ? "You are in Safari" : "Open this page in Safari"}
+            </SheetStep>
+            <SheetStep icon={<ShareIcon />}>
+              Tap Share. It may be under the three dots.
+            </SheetStep>
+            <SheetStep icon={<AddIcon />}>Choose Add to Home Screen</SheetStep>
+            <SheetStep icon={<span aria-hidden="true">Add</span>}>Tap Add in the corner</SheetStep>
+          </ol>
+          <p className="sheet-note">
+            Then open it once while you are online. After that it works offline.
+          </p>
+          <div className="sheet-actions">
+            <button className="btn btn-primary" type="button" onClick={close}>
+              Done
+            </button>
+            <button
+              className="btn btn-outline-primary"
+              type="button"
+              onClick={() => {
+                close();
+                dismiss();
+              }}
+            >
+              Do not show again
+            </button>
           </div>
-        </dialog>
+        </Sheet>
       )}
     </>
   );
