@@ -9,6 +9,8 @@ export function openSheet(sheet: HTMLDialogElement | null) {
   const button = document.activeElement;
   if (button instanceof HTMLElement && !button.matches(":focus-visible")) button.blur();
   sheet?.showModal();
+  // The browser picks the first choice, not the chosen one.
+  sheet?.querySelector<HTMLElement>("input:checked")?.focus({ preventScroll: true });
   sheet?.scrollTo(0, 0);
 }
 

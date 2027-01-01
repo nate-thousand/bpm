@@ -129,7 +129,7 @@ export class WaterCanvas {
     this.sizes.observe(record);
     this.modes = new MutationObserver(() => this.wake());
     this.modes.observe(document.documentElement, {
-      attributeFilter: ["data-color"],
+      attributeFilter: ["data-color", "data-font"],
     });
     this.draw();
   }

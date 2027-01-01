@@ -1,36 +1,37 @@
-// The five looks. White, paper and neon come from Nah DJ. Aqua is blue on black
-// and splash is black on blue. Each tap of the color button moves to the next,
-// and the phone remembers it.
+// The looks: one color on black, or that color flipped to the background.
+// White, paper and neon come from Nah DJ. Purple and crimson are from two
+// record covers. A theme is a font set with the looks it allows.
+// Both are chosen in app/settings.tsx, which also saves them.
 // Load this in <head>, without defer, so the page never flashes the wrong one.
 (() => {
-  const KEY = 'color';
-  const COLORS = ['white', 'paper', 'aqua', 'splash', 'neon'];
-  const LIGHT = ['paper', 'splash'];
-  const read = () => {
-    try {
-      const saved = localStorage.getItem(KEY);
-      // Splash took the place of red.
-      if (saved === 'red') return 'splash';
-      // Before the looks there was only light and dark.
-      return saved || (localStorage.getItem('theme') === 'light' ? 'paper' : null);
-    } catch { return null; }
+  const LIGHT = ['paper', 'splash', 'blood'];
+  // The first look of each is where it starts.
+  const THEMES = {
+    default: ['white', 'paper', 'aqua', 'splash', 'neon', 'purple', 'grape', 'crimson', 'blood'],
+    sabbath: ['purple', 'grape'],
+    paranoid: ['crimson', 'blood'],
+  };
+  const read = (key) => {
+    try { return localStorage.getItem(key); } catch { return null; }
+  };
+  const oldLook = () => {
+    // Splash took the place of the first red.
+    if (read('color') === 'red') return 'splash';
+    // Before the looks there was only light and dark.
+    return read('color') || (read('theme') === 'light' ? 'paper' : null);
   };
   const root = document.documentElement;
-  let at = Math.max(0, COLORS.indexOf(read()));
+  const saved = read('font');
+  const theme = Object.hasOwn(THEMES, saved ?? '') ? saved : 'default';
+  const look = theme === 'default' ? oldLook() : read(`color.${theme}`);
+  const looks = THEMES[theme];
 
-  const apply = () => {
-    // The design system knows light and dark. The rest is in globals.css.
-    root.dataset.bsTheme = LIGHT.includes(COLORS[at]) ? 'light' : 'dark';
-    root.dataset.color = COLORS[at];
-    // Dark or light from the very first frame, before the styles are here.
-    root.style.colorScheme = root.dataset.bsTheme;
-  };
-  window.nextColor = () => {
-    at = (at + 1) % COLORS.length;
-    try { localStorage.setItem(KEY, COLORS[at]); } catch { /* private window: the choice lasts for this page */ }
-    apply();
-  };
-  apply();
+  // The design system knows light and dark. The rest is in globals.css.
+  root.dataset.font = theme;
+  root.dataset.color = looks[Math.max(0, looks.indexOf(look))];
+  root.dataset.bsTheme = LIGHT.includes(root.dataset.color) ? 'light' : 'dark';
+  // Dark or light from the very first frame, before the styles are here.
+  root.style.colorScheme = root.dataset.bsTheme;
 
   // The browser may offer to install the app before React starts. Keep the
   // offer for the Install button, so no bar pops up by itself.

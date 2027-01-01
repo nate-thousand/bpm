@@ -9,13 +9,14 @@ import {
   useState,
 } from "react";
 import { BeatStrip, type BeatStripHandle } from "./beat-strip";
-import { ColorIcon, MicIcon, MicOffIcon, ResetIcon, StopIcon } from "./icons";
+import { MicIcon, MicOffIcon, ResetIcon, StopIcon } from "./icons";
 import { Info } from "./info";
 import { InstallApp } from "./install-app";
 import { readerState } from "./reader-state";
 import { changed, enter, hit, lockPulse, ripple } from "./tap-motion";
 import { EMPTY_TAP_READING, TapTempo } from "./tap-tempo";
 import { SPECTRUM_MARKS, spectrumPosition } from "./spectrum";
+import { Settings } from "./settings";
 import { WaterCanvas } from "./water-canvas";
 import { useLiveTempo } from "./use-live-tempo";
 import { useWakeLock } from "./use-wake-lock";
@@ -27,10 +28,6 @@ const TAP_BUZZ = 6;
 const LOCK_BUZZ = 18;
 
 type ScreenState = "start" | "first" | "live" | "result";
-type ColorWindow = Window & {
-  /** Set by public/color.js. */
-  nextColor?: () => void;
-};
 type Point = { x: number; y: number };
 /** A short buzz under the finger. Does nothing where there is no motor. */
 function buzz(ms: number) {
@@ -196,10 +193,6 @@ export default function Home() {
     toggleListening();
   }, [resetTaps, toggleListening]);
 
-  const nextColor = useCallback(() => {
-    (window as ColorWindow).nextColor?.();
-  }, []);
-
   // Match the phone's browser bar to the page.
   useEffect(() => {
     const root = document.documentElement;
@@ -328,20 +321,15 @@ export default function Home() {
         <canvas ref={waterCanvasRef} className="water" aria-hidden="true" hidden />
 
         <header className="rail rail-top">
-          <h1 className="reader-title">Tap Sabbath</h1>
+          {/* In pieces, so a theme can stack them. */}
+          <h1 className="reader-title" aria-label="Tap Sabbath">
+            <span>Tap</span> <span>Sabbath</span>
+          </h1>
           <div>
             <InstallApp quiet={now.key === "idle"} />
           </div>
           <Info />
-          <button
-            className="btn btn-outline-primary btn-icon"
-            type="button"
-            aria-label="Change color"
-            onPointerDown={hold}
-            onClick={nextColor}
-          >
-            <ColorIcon />
-          </button>
+          <Settings />
         </header>
 
         <div className="face">

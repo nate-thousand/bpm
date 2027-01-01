@@ -1,7 +1,10 @@
 /* Tap Sabbath. Loaded after the design system files; uses its tokens only. */
 
 :root {
-  --font-sans: "Helvetica Neue", var(--font-inter), Helvetica, Arial, sans-serif;
+  --font-helvetica: "Helvetica Neue", var(--font-inter), Helvetica, Arial, sans-serif;
+  --font-sans: var(--font-helvetica);
+  --number-size: 1; /* narrow digits can be bigger, wide ones smaller */
+  --decimal-room: 0.36; /* of the number, for ".5" */
 
   /* Movement. The short times and --ease-out come from the design system. */
   --dur-hit: 220ms; /* a tap: well inside the 345 ms between beats at 174 BPM */
@@ -21,11 +24,14 @@
   /* Pantone 14-4812 TCX Aqua Splash, for the aqua and splash looks. */
   --aqua: #86ced1;
 
+  --purple: #672f90; /* Master of Reality */
+  --red: #fe191c; /* We Sold Our Soul for Rock 'n' Roll */
+
   /* Small words. */
   --label: var(--text-3);
 }
 
-/* The five looks. White, paper and neon have the exact colors of Nah DJ.
+/* The looks. White, paper and neon have the exact colors of Nah DJ.
    color.js sets data-color.
    Black, white and the light and dark basics come from the design system. */
 [data-color="white"],
@@ -57,6 +63,70 @@
   --border-strong: #3a6b6e;
   --accent-hover: #1d3637;
   --accent-text: var(--aqua);
+}
+
+/* Two more themes: one font for the name and the number, Space Mono for the
+   rest. Each has one weight, so the browser makes none up. */
+[data-font="sabbath"],
+[data-font="paranoid"] {
+  --font-sans: var(--font-space-mono), Menlo, monospace;
+  font-synthesis: none;
+}
+
+[data-font="sabbath"] {
+  --font-display: var(--font-pirata), var(--font-helvetica);
+  --number-size: 1.1;
+}
+
+[data-font="paranoid"] {
+  --font-display: var(--font-jost), var(--font-helvetica);
+  --number-size: 0.8;
+  --decimal-room: 0.45;
+}
+
+/* The name and the number. */
+[data-color] { --ink: var(--text); }
+
+/* Purple on black. The purple is too dark on black for words, so it fills
+   shapes and the words are white. */
+[data-color="purple"] {
+  --text-3: #a3a3a3;
+  --border: #3a3a3a;
+  --accent: var(--purple);
+  --accent-hover: #7a3aa9;
+  --accent-text: var(--white);
+  --focus: var(--white);
+}
+
+/* The same, flipped: black shapes and white words on purple. */
+[data-color="grape"] {
+  --bg: var(--purple);
+  --text-3: #d6c6e4;
+  --border: #8557a8;
+  --border-strong: #b394cb;
+  --accent: var(--black);
+  --accent-hover: #262626;
+  --accent-text: var(--white);
+  --focus: var(--white);
+  --chart-main: var(--white);
+}
+
+/* Red on black. */
+[data-color="crimson"] {
+  --ink: var(--red);
+  --text-3: #a3a3a3;
+  --border: #3a3a3a;
+  --accent: var(--red);
+  --accent-hover: #ff4a4c;
+}
+
+/* Black on red. */
+[data-color="blood"] {
+  --bg: var(--red);
+  --guess: #6e080a; /* small words have to be darker than this */
+  --text-3: #1f0304;
+  --border: #b81214;
+  --border-strong: #7d0c0e;
 }
 
 * { -webkit-tap-highlight-color: transparent; }
@@ -152,9 +222,29 @@ body {
 .rail-bottom > :last-child { justify-self: end; }
 
 .reader-title {
+  color: var(--ink, var(--text));
   font-size: var(--type-18);
   font-weight: var(--weight-medium);
   line-height: var(--leading-none);
+}
+
+/* Stacked and centered, as drawn in Figma. */
+[data-font="sabbath"] .reader-title,
+[data-font="paranoid"] .reader-title {
+  justify-self: start;
+  font-family: var(--font-display);
+  font-size: var(--type-24);
+  line-height: 0.8;
+  text-align: center;
+}
+
+[data-font="sabbath"] .reader-title > span,
+[data-font="paranoid"] .reader-title > span { display: block; }
+
+[data-font="paranoid"] .reader-title {
+  font-size: var(--type-20);
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
 }
 
 .rail .btn {
@@ -285,21 +375,23 @@ body {
 }
 
 .bpm {
+  color: var(--ink, var(--text));
   height: calc(var(--number) * 0.84);
-  font-size: var(--number);
+  font-family: var(--font-display);
+  font-size: calc(var(--number) * var(--number-size));
   font-weight: var(--weight-medium);
   line-height: calc(var(--number) * 0.84);
   white-space: nowrap;
 }
 
 /* Grey until it can be trusted. */
-.bpm.is-guess { color: var(--text-3); }
+.bpm.is-guess { color: var(--guess, var(--text-3)); }
 
 /* Three letters are wider than three digits. Same line, same height. */
-.bpm.is-word { font-size: calc(var(--number) * 0.78); }
+.bpm.is-word { font-size: calc(var(--number) * var(--number-size) * 0.78); }
 
 .bpm-value {
-  --decimal: 0.36em;
+  --decimal: calc(var(--decimal-room) * 1em);
   display: inline-block;
 }
 
@@ -311,7 +403,7 @@ body {
 /* Its own font size, so the width is worked back to --decimal. */
 .bpm-decimal {
   display: inline-block;
-  width: calc(0.36em / 0.42);
+  width: calc(var(--decimal-room) * 1em / 0.42);
   font-size: 0.42em;
 }
 
@@ -476,10 +568,24 @@ body {
   .install-button span { display: none; }
 }
 
+/* Paranoid's wide name needs the room sooner. */
+@media (max-width: 400px) {
+  [data-font="paranoid"] .install-button {
+    display: inline-grid;
+    place-items: center;
+    width: var(--size-control);
+    padding: 0;
+  }
+
+  [data-font="paranoid"] .install-button svg { display: block; }
+  [data-font="paranoid"] .install-button span { display: none; }
+}
+
 /* ---------- a sheet: the iPhone install steps and the info ---------- */
 
 .sheet {
   width: min(100% - var(--space-32), 420px);
+  --chosen: var(--text);
   max-width: none;
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-32));
   margin: auto;
@@ -564,6 +670,117 @@ body {
 
 .sheet-part .sheet-steps { margin-top: var(--space-8); }
 
+/* ---------- settings ---------- */
+
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  float: none;
+  width: auto;
+  margin: 0 0 var(--space-8);
+  padding: 0;
+  color: var(--label);
+  font-size: var(--type-14);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-body);
+}
+
+.choice-colors {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+/* A locked theme has two: its color on black, and flipped. They take the room
+   of the two rows, so the sheet keeps its size. */
+.choice-flip {
+  grid-template-columns: 1fr 1fr;
+  min-height: calc(2 * (var(--space-48) + var(--space-4) + var(--type-12) * var(--leading-body)) + var(--space-8));
+}
+
+.choice-flip .choice { grid-template-rows: 1fr auto; }
+
+.choice-flip .swatch {
+  --record-size: var(--space-64);
+  height: auto;
+}
+
+.choice-fonts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.choice {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  cursor: pointer;
+}
+
+.choice-box {
+  position: relative;
+  display: grid;
+  border: 1px solid var(--border-strong);
+}
+
+/* The line around the chosen one is the sheet's own color, not the swatch's. */
+.choice input:checked + .choice-box { box-shadow: 0 0 0 2px var(--chosen); }
+.choice input:focus-visible + .choice-box {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--space-4);
+}
+
+.swatch {
+  place-items: center;
+  height: var(--space-48);
+  background: var(--bg);
+}
+
+/* A small record in the color of the look. */
+.swatch-record {
+  width: var(--record-size, var(--space-24));
+  aspect-ratio: 1;
+  border: calc(var(--record-size, var(--space-24)) / 4) solid var(--accent);
+  border-radius: 50%;
+}
+
+.swatch[data-color="neon"] .swatch-record {
+  border: 0;
+  background: conic-gradient(
+    var(--neon-1), var(--neon-2), var(--neon-3), var(--neon-4), var(--neon-5), var(--neon-6), var(--neon-1)
+  );
+  mask: radial-gradient(closest-side, transparent 50%, #000 51%);
+}
+
+.choice-name {
+  color: var(--label);
+  font-size: var(--type-12);
+  line-height: var(--leading-body);
+  text-align: center;
+}
+
+.choice input:checked ~ .choice-name { color: var(--text); }
+
+.font-sample {
+  background: var(--bg);
+  color: var(--ink, var(--text));
+  place-items: center;
+  height: var(--space-64);
+  font-size: var(--type-34);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-none);
+}
+
+.font-sample-default { font-family: var(--font-helvetica); }
+.font-sample-sabbath { font-family: var(--font-pirata); font-size: var(--type-40); }
+.font-sample-paranoid { font-family: var(--font-jost); }
+
 .sheet-actions {
   display: flex;
   flex-wrap: wrap;
@@ -599,6 +816,11 @@ body {
   .sheet { width: min(100% - var(--space-32), 640px); }
   .sheet-content { gap: var(--space-12); padding: var(--space-16); }
   .sheet-steps { grid-template-columns: 1fr 1fr; }
+  .swatch { height: var(--space-32); }
+  .choice-colors { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  .choice-flip { grid-template-columns: 1fr 1fr; min-height: 0; }
+  .choice-flip .swatch { --record-size: var(--space-24); height: var(--space-32); }
+  .font-sample { height: var(--space-48); }
 }
 
 .sr-only {

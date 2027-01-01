@@ -21,7 +21,9 @@ test("server-renders the BPM product", async () => {
 
   const html = await response.text();
   assert.match(html, /<title>Tap Sabbath<\/title>/);
-  assert.match(html, /<h1[^>]*>Tap Sabbath<\/h1>/);
+  // The name is in pieces, so one theme can stack them.
+  const [, name] = html.match(/<h1[^>]*>(.*?)<\/h1>/) ?? [];
+  assert.equal(name?.replace(/<[^>]+>/g, ""), "Tap Sabbath");
   assert.doesNotMatch(html, /signal.?9|tap bpm/i);
   assert.match(html, /Tap tempo input/i);
   assert.match(html, /aria-live="polite"/i);
