@@ -70,6 +70,22 @@ In the app, Chrome 159 on the Mac: first lock after 3.8 s on a real track, 60 fr
 - Synth and piano loops with no drums usually stay on "listening". The old engine often locked on a wrong number there.
 - Until the 21 MB neural model has loaded for the first time, fewer songs lock.
 
+## Holding still on hand-played songs (2026-12-31)
+
+A live drummer pushes and pulls. On the clip that showed it, four beats at a time run from 127.6 to 131.4 BPM while 32 at a time stay within 129.5 to 129.9. The app followed every push. Now, when the latest beats keep straying from the last 10 seconds, the number is a slow average. Programmed music still follows at once.
+
+A minute each of 24 real songs (`node bench/hold.mjs` after `node bench/build-long.mjs`). 11 of them were first played after the tuning was done:
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Times the locked number changes, per minute | 2.5 | 1.0 |
+| Within 1 BPM of the song's last 20 s | 98% | 95% |
+| Within 1.5 BPM | 99% | 97% |
+
+On the 580 runs above: whole songs locked and right 93% to 96%, whole songs ever wrong 16% to 11%, all clips ever wrong 11% to 9%.
+
+The cost: a band that really speeds up is followed more slowly (102 to 105 BPM over 20 s can run more than 1.5 BPM behind, never more than 3), and a 1% pitch move on programmed drums is right after 9 s, not 7. Moves of 1.5% and up are as fast as before.
+
 <!-- results -->
 
 Tempo benchmark · range set by DJ · 2026-11-28 · 170s

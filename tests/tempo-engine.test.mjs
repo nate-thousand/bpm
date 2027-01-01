@@ -182,3 +182,41 @@ test("the neural tracker has to be sure before it counts", () => {
     assert.equal(tracker.analyze().bpm, 126);
   }
 });
+
+test("holds one number while a drummer's tempo breathes", () => {
+  // 130 on average, pushed and pulled by 1.2% every 16 s.
+  const samples = new Float32Array(SAMPLE_RATE * 44);
+  let beat = 0;
+  let seed = 7;
+  for (let i = 0; i < samples.length; i += 1) {
+    const bpm = 130 * (1 + 0.012 * Math.sin((2 * Math.PI * i) / SAMPLE_RATE / 16));
+    beat += bpm / 60 / SAMPLE_RATE;
+    const since = ((beat % 1) * 60) / bpm;
+    const off = (((beat + 0.5) % 1) * 60) / bpm;
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    const noise = seed / 4294967296 - 0.5;
+    samples[i] =
+      0.8 * Math.exp(-since * 9) * Math.sin(2 * Math.PI * 60 * since) +
+      (Math.floor(beat) % 2 ? 0.4 * Math.exp(-since * 25) * noise : 0) +
+      0.3 * Math.exp(-off * 60) * noise;
+  }
+  const push = createOnsetDetector(SAMPLE_RATE, ONSET_HOP);
+  const tracker = new LiveTempoTracker(SAMPLE_RATE / ONSET_HOP);
+  const every = Math.round((SAMPLE_RATE / ONSET_HOP) * ANALYSIS_SECONDS);
+  const shown = [];
+  let frames = 0;
+  for (const sample of samples) {
+    const frame = push(sample);
+    if (!frame) continue;
+    tracker.push(frame[0], frame[1], frame.slice(2));
+    frames += 1;
+    if (frames % every) continue;
+    const reading = tracker.analyze();
+    if (reading.locked) shown.push(reading.bpm);
+  }
+  const settled = shown.slice(Math.round(10 / ANALYSIS_SECONDS));
+  assert.ok(settled.length > 80, `locked for ${settled.length} readings`);
+  const changes = settled.filter((bpm, i) => i && bpm !== settled[i - 1]).length;
+  assert.ok(changes <= 1, `changed ${changes} times: ${[...new Set(settled)]}`);
+  for (const bpm of settled) assert.ok(Math.abs(bpm - 130) <= 1, `showed ${bpm}`);
+});

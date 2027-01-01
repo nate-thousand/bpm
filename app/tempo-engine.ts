@@ -44,6 +44,17 @@ export const TEMPO_TUNING = {
   aloneReadings: 10,
   /** How much of each new measurement a locked tempo takes on. */
   ease: 0.15,
+  /** A drummer's tempo breathes, so there the number is a slow average, */
+  looseReadings: 30,
+  /** and only a bigger move is a new pace. */
+  looseShift: 0.025,
+  /** Played by hand: the last few beats stray this far from the last 10 s. */
+  loose: 0.002,
+  /** The whole number on screen changes when the tempo is this far from it. */
+  hold: 0.6,
+  looseHold: 0.8,
+  /** Readings before a lock may count as programmed, not played. */
+  steadyReadings: 16,
   /** Readings count as the same tempo within this share. */
   same: 0.005,
   /** The latest sound runs at a new pace when it differs by this share, */
@@ -181,6 +192,11 @@ export class LiveTempoTracker {
   /** The latest sound's own tempo, while it differs from the lock. */
   private shifts: number[] = [];
   private octaveVotes: number[] = [];
+  /** Readings since the lock, and how far the latest beats usually stray. */
+  private held = 0;
+  private stray = 0;
+  /** What the average rests on, in readings of a full 10 s. */
+  private weight = 0;
   private range: TempoRange | null = null;
   private hint: number | null = null;
   private hintUntil = 0;
@@ -230,6 +246,9 @@ export class LiveTempoTracker {
     this.doubts = 0;
     this.shifts = [];
     this.octaveVotes = [];
+    this.held = 0;
+    this.stray = 0;
+    this.weight = 0;
   }
 
   /** Fold every reading into this range (null: choose the octave itself). */
@@ -291,7 +310,8 @@ export class LiveTempoTracker {
   private show(bpm: number) {
     this.current = foldToRange(bpm, this.range);
     // The whole number waits for a clear move, so it does not flicker.
-    if (this.displayed === null || Math.abs(this.current - this.displayed) > 0.6) {
+    const hold = this.locked && this.loose ? TEMPO_TUNING.looseHold : TEMPO_TUNING.hold;
+    if (this.displayed === null || Math.abs(this.current - this.displayed) > hold) {
       this.displayed = Math.round(this.current);
     }
   }
@@ -409,21 +429,34 @@ export class LiveTempoTracker {
     if (this.doubts >= t.doubts || lost) this.newSong();
   }
 
+  /** True while the playing may be by hand, which is assumed at first. */
+  private get loose() {
+    return this.held < TEMPO_TUNING.steadyReadings || this.stray > TEMPO_TUNING.loose;
+  }
+
   /** Follows a tempo that moves a little, or jumps to a close one. */
   private track(sound: Periodicity, recent: Periodicity, heard: number) {
     const t = TEMPO_TUNING;
     const current = this.current!;
     const now = recent.refine(heard);
+    const loose = this.loose;
     // Loose playing moves the latest few beats around, so a new pace has to fit
     // them clearly better, and the neural tracker must not object.
     const moved =
-      !within(now, current, t.shift) &&
+      !within(now, current, loose ? t.looseShift : t.shift) &&
       recent.score(now) > recent.score(current) * t.shiftShare &&
       (this.neural === null || related(this.neural, now, 0.015));
     if (!moved) {
       this.shifts = [];
-      const steady = this.measure(sound, sound.near(current, 0.01).bpm);
-      if (within(steady, current, 0.015)) this.show(current + t.ease * (steady - current));
+      const steady = this.measure(sound, sound.near(current, loose ? 0.02 : 0.01).bpm);
+      if (!within(steady, current, 0.025)) return;
+      this.held += 1;
+      this.stray += (Math.abs(now / steady - 1) - this.stray) / Math.min(this.held, t.looseReadings);
+      // Early readings rest on less sound, so they count for less.
+      const weight = Math.min(1, (this.written - this.since) / this.size) ** 2;
+      this.weight = Math.min(t.looseReadings, this.weight + weight);
+      const ease = loose ? weight / this.weight : t.ease;
+      this.show(current + ease * (steady - current));
       return;
     }
     if (this.shifts.some((bpm) => !within(bpm, now, t.same))) this.shifts = [];
@@ -434,6 +467,9 @@ export class LiveTempoTracker {
       this.since,
       this.written - Math.round(this.fps * t.recentSeconds),
     );
+    this.held = 0;
+    this.stray = 0;
+    this.weight = 0;
     this.show(now);
   }
 
