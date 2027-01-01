@@ -327,7 +327,7 @@ export default function Home() {
         <canvas ref={waterCanvasRef} className="water" aria-hidden="true" hidden />
 
         <header className="rail rail-top">
-          <h1 className="reader-title">BPM Reader</h1>
+          <h1 className="reader-title">Tap Sabbath</h1>
           <div>
             <InstallApp quiet={now.key === "idle"} />
           </div>

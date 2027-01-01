@@ -1,4 +1,4 @@
-# BPM Reader: roadmap and plan
+# Tap Sabbath: roadmap and plan
 
 A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at bpm-ten.vercel.app stays as it is while this is built.
 
@@ -19,7 +19,7 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 
 | Part | Plan |
 |---|---|
-| Signal-9-Live logo | Removed. "BPM Reader" as real text. |
+| Signal-9-Live logo | Removed. The name is real text: "BPM Reader" at first, "Tap Sabbath" since 2027-01-01. |
 | Look | Rebuilt on Nate's design system, portfolio theme. |
 | Tap for BPM | Stays, same gesture. New math, honest readout, stricter lock. |
 | Mic mode BPM engine | Stayed in Phases 1 to 3. Rebuilt 2026-12-31. |

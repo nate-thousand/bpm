@@ -1,4 +1,4 @@
-# BPM Reader: design notes
+# Tap Sabbath: design notes
 
 Written 2026-12-31 after the design pass. The look comes from Nate's design system. This file says what was decided on top of it, what was checked, and what is still weak.
 

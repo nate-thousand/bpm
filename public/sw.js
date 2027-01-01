@@ -1,5 +1,5 @@
 /**
- * Offline support for BPM Reader.
+ * Offline support for Tap Sabbath.
  *
  * The page comes from the network, so an update shows up at once. If the
  * network takes longer than SLOW_MS, or there is none, the saved page opens.

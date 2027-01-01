@@ -1,4 +1,4 @@
-// Whether and how BPM Reader can be installed here. Pure, so it can be tested.
+// Whether and how Tap Sabbath can be installed here. Pure, so it can be tested.
 
 export type InstallWay =
   /** Installed already, not possible here, or not wanted. */

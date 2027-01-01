@@ -1,11 +1,11 @@
 import type { MetadataRoute } from "next";
 
-/** Lets a phone or computer install BPM Reader as an app. */
+/** Lets a phone or computer install Tap Sabbath as an app. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "BPM Reader",
-    short_name: "BPM Reader",
+    name: "Tap Sabbath",
+    short_name: "Tap Sabbath",
     description: "Find the tempo of any song. Tap along, or let the microphone listen.",
     start_url: "/",
     scope: "/",

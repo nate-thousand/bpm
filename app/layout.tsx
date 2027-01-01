@@ -15,7 +15,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "BPM Reader",
+  title: "Tap Sabbath",
   description:
     "Find the tempo of any song. Tap along, or let the microphone listen.",
   icons: {
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   // A black status bar reads in every look.
   appleWebApp: {
     capable: true,
-    title: "BPM Reader",
+    title: "Tap Sabbath",
     statusBarStyle: "black",
     startupImage: launchImages,
   },

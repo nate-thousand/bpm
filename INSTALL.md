@@ -1,4 +1,4 @@
-# BPM Reader as an installed app
+# Tap Sabbath as an installed app
 
 Written 2026-12-31. How installing, offline use and updates work, what was checked, and what an iPhone does not allow.
 
