@@ -141,7 +141,7 @@
   --border-strong: #7d0c0e;
 }
 
-/* Brown words and a coral record on cream. Coral is too light on cream for
+/* Brown words, a coral record and coral sound bars on cream. Coral is too light on cream for
    words or a button. */
 [data-color="cream"] {
   --bg: var(--cream);
@@ -153,6 +153,7 @@
   --accent-hover: #59503f;
   --accent-text: var(--cream);
   --disc: var(--coral);
+  --chart-main: var(--coral);
 }
 
 /* The same, flipped. */
@@ -166,6 +167,7 @@
   --accent-hover: #fff0dd;
   --accent-text: var(--brown);
   --disc: var(--coral);
+  --chart-main: var(--coral);
 }
 
 * { -webkit-tap-highlight-color: transparent; }
