@@ -4,7 +4,7 @@ A fork of `bpm-v2` (Tap BPM), taken at `db16572` on 2026-12-29. The live app at 
 
 ## Status
 
-- **Now:** the tempo engine is rebuilt (2026-12-31): fewer wrong locks, faster, 40 to 240 BPM. Numbers and limits in `bench/REPORT.md`. Live. A locked number now also holds still on hand-played songs (not live yet).
+- **Now:** the tempo engine is rebuilt (2026-12-31): fewer wrong locks, faster, 40 to 240 BPM. Numbers and limits in `bench/REPORT.md`. Live. A locked number also holds still on hand-played songs.
 - **Done before:** Phases 1 to 3 (2026-12-29): the name, design system, new tap math and large spectrum.
 - **Released:** it replaces the old app at bpm-ten.vercel.app. Nate chose to go live before the phone check.
 - **Next:** the phone check, on the live app.
